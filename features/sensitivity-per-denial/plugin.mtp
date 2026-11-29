@@ -19,6 +19,8 @@
 # Safety:
 # - Disabled by default (`enabled = false`), and it only ever lowers the limit (stops sooner).
 # - Turning the plugin off removes its change on the next tick.
+# - The cut follows the current Arousal Limit: changing the limit mid-session (for example with
+#   the knob) recomputes the offset on the next tick, so it stays the same percentage.
 #
 # Author: Xboarder56
 # License: MIT
@@ -59,28 +61,40 @@ defplugin SensitivityPerDenial do
     int denials = 0
     # Percentage currently applied through the offset (0 = no change)
     int applied_pct = 0
+    # Saved Arousal Limit the applied offset was computed from
+    int applied_limit = 0
   end
 
-  # Lower the limit for `count` denials, capped at max_pct. Calls the firmware (and shows a
-  # message) only when the percentage changes.
+  # Write the offset for `pct` of the current saved limit. Always writes (the firmware call is
+  # idempotent), so the device can never keep a stale or cleared offset the plugin believes in.
+  def push(int pct) do
+    int limit
+    int offset
+
+    limit = get_arousal_threshold()
+    offset = round(0 - (limit * pct / 100))
+    set_arousal_threshold_offset(offset)
+    $applied_limit = limit
+    return offset
+  end
+
+  # Lower the limit for `count` denials, capped at max_pct. Shows a message only when the
+  # percentage changes.
   def apply(int count) do
     int pct
-    int limit
+    int prev
     int offset
 
     pct = count * config.step_pct
     if pct > config.max_pct do
       pct = config.max_pct
     end
-    return 0 if pct == $applied_pct
-
-    limit = get_arousal_threshold()
-    offset = round(0 - (limit * pct / 100))
-    set_arousal_threshold_offset(offset)
+    prev = $applied_pct
+    offset = push(pct)
     $applied_pct = pct
 
-    if config.show_toasts do
-      notify(concat("Arousal limit -", to_string(pct), "%: ", to_string(round(limit + offset))))
+    if config.show_toasts and pct != prev do
+      notify(concat("Arousal limit -", to_string(pct), "%: ", to_string(round($applied_limit + offset))))
     end
     return 1
   end
@@ -94,15 +108,19 @@ defplugin SensitivityPerDenial do
     set_arousal_threshold_offset(none)
     # Globals are assigned from a local inside `def` (see smart-lock's runtime notes).
     $applied_pct = none
+    $applied_limit = none
     return 1
   end
 
   on :mode_set with mode do
     if mode == 0 do
-      # Manual ends the session; the firmware has already cleared the offset.
+      # Manual ends the session. The firmware clears the offset too; writing 0 here also covers
+      # a denial that was being handled while the mode changed.
+      set_arousal_threshold_offset(0)
       $session = 0
       $denials = 0
       $applied_pct = 0
+      $applied_limit = 0
     end
 
     if mode == 1 do
@@ -110,10 +128,15 @@ defplugin SensitivityPerDenial do
         $session = 1
         $denials = 0
         $applied_pct = 0
-        if config.enabled do
-          if config.use_device_count do
-            apply(get_denial_count())
-          end
+        $applied_limit = 0
+        if config.enabled and config.use_device_count do
+          apply(get_denial_count())
+        end
+      else
+        # Automatic selected again during a session: re-send the offset in case the firmware
+        # cleared it without the plugin hearing a mode change.
+        if config.enabled and $applied_pct > 0 do
+          push($applied_pct)
         end
       end
     end
@@ -134,7 +157,11 @@ defplugin SensitivityPerDenial do
   end
 
   on :tick do
-    return 0 if config.enabled
-    clear()
+    return clear() unless config.enabled
+    # Follow Arousal Limit changes (for example the knob in automatic mode) so the cut stays the
+    # same percentage of the limit.
+    if $applied_pct > 0 and get_arousal_threshold() != $applied_limit do
+      push($applied_pct)
+    end
   end
 end

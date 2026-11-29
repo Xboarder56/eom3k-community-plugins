@@ -169,6 +169,71 @@ deftest for SensitivityPerDenial do
     end
   end
 
+  describe "staying in sync with the firmware" do
+    test "re-sends the offset when automatic is selected again without a manual in between" do
+      config do
+        bool enabled = true
+        int step_pct = 10
+        int max_pct = 20
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called 2 times
+
+      # e.g. Update > Check for Updates: the firmware went to manual and cleared the offset, but
+      # the mode change never reached plugins. Selecting automatic again restores the cut.
+      emit :mode_set with 1
+      expect set_arousal_threshold_offset called 3 times
+      expect set_arousal_threshold_offset called with -120
+      assert $applied_pct == 20
+    end
+
+    test "returning to manual writes 0 itself" do
+      config do
+        bool enabled = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :mode_set with 0
+      expect set_arousal_threshold_offset called with 0
+      assert $applied_limit == 0
+    end
+
+    test "follows an Arousal Limit change mid-session, even at the cap" do
+      config do
+        bool enabled = true
+        int step_pct = 10
+        int max_pct = 20
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called with -120
+
+      mock get_arousal_threshold = () -> 150
+      emit :tick with 5000
+      expect set_arousal_threshold_offset called with -30
+      assert $applied_limit == 150
+      assert $applied_pct == 20
+    end
+
+    test "a tick with an unchanged limit does not write again" do
+      config do
+        bool enabled = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :tick with 2000
+      emit :tick with 3000
+      expect set_arousal_threshold_offset called 1 times
+    end
+  end
+
   describe "device denial count" do
     test "applies the device count when the session starts" do
       config do
