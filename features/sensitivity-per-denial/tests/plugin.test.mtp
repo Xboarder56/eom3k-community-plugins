@@ -1,0 +1,200 @@
+# Tests for the Sensitivity Per Denial feature plugin
+
+deftest for SensitivityPerDenial do
+  mock get_arousal_threshold = () -> 600
+  mock get_denial_count = () -> 4
+  mock set_arousal_threshold_offset = (int offset) -> 0
+  mock notify = (string text) -> 0
+
+  describe "safety defaults" do
+    test "does nothing when disabled" do
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 310
+      emit :tick with 1000
+      expect set_arousal_threshold_offset not called
+      expect notify not called
+      assert $applied_pct == 0
+    end
+
+    test "ignores denials outside an automatic session" do
+      config do
+        bool enabled = true
+      end
+
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset not called
+      assert $session == 0
+    end
+  end
+
+  describe "session" do
+    test "each denial lowers the limit by the step" do
+      config do
+        bool enabled = true
+        int step_pct = 5
+        int max_pct = 30
+      end
+
+      emit :mode_set with 1
+      assert $session == 1
+      expect set_arousal_threshold_offset not called
+
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called with -30
+      expect notify called with "Arousal limit -5%: 570"
+
+      emit :orgasm_denial with 320
+      expect set_arousal_threshold_offset called with -60
+      expect notify called with "Arousal limit -10%: 540"
+      assert $denials == 2
+      assert $applied_pct == 10
+    end
+
+    test "the total is capped at Max Total Lower %" do
+      config do
+        bool enabled = true
+        int step_pct = 10
+        int max_pct = 25
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called with -150
+      expect notify called with "Arousal limit -25%: 450"
+      assert $applied_pct == 25
+
+      emit :orgasm_denial with 300
+      assert $applied_pct == 25
+      assert $denials == 4
+      expect notify not called with "Arousal limit -30%: 420"
+    end
+
+    test "returning to manual ends the session and the next session starts over" do
+      config do
+        bool enabled = true
+        int step_pct = 5
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      assert $applied_pct == 10
+
+      emit :mode_set with 0
+      assert $session == 0
+      assert $denials == 0
+      assert $applied_pct == 0
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $denials == 1
+      assert $applied_pct == 5
+    end
+
+    test "a plugin taking the motor (mode 2) keeps the session" do
+      config do
+        bool enabled = true
+        int step_pct = 5
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :mode_set with 2
+      emit :orgasm_denial with 300
+      assert $session == 1
+      assert $applied_pct == 10
+    end
+
+    test "selecting automatic again mid-session does not reset the count" do
+      config do
+        bool enabled = true
+        int step_pct = 5
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $denials == 2
+      assert $applied_pct == 10
+    end
+
+    test "messages can be turned off" do
+      config do
+        bool enabled = true
+        bool show_toasts = false
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called with -30
+      expect notify not called
+    end
+  end
+
+  describe "turning it off and other limits" do
+    test "turning the plugin off mid-session removes its change on the next tick" do
+      config do
+        bool enabled = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $applied_pct == 5
+
+      config do
+        bool enabled = false
+      end
+
+      emit :tick with 2000
+      expect set_arousal_threshold_offset called with 0
+      assert $applied_pct == 0
+    end
+
+    test "works from the saved limit, rounding the offset" do
+      mock get_arousal_threshold = () -> 283
+
+      config do
+        bool enabled = true
+        int step_pct = 5
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      expect set_arousal_threshold_offset called with -14
+      expect notify called with "Arousal limit -5%: 269"
+    end
+  end
+
+  describe "device denial count" do
+    test "applies the device count when the session starts" do
+      config do
+        bool enabled = true
+        bool use_device_count = true
+        int step_pct = 5
+        int max_pct = 30
+      end
+
+      emit :mode_set with 1
+      expect set_arousal_threshold_offset called with -120
+      expect notify called with "Arousal limit -20%: 480"
+      assert $applied_pct == 20
+    end
+
+    test "reads the device count on each denial instead of counting itself" do
+      config do
+        bool enabled = true
+        bool use_device_count = true
+        int step_pct = 5
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $denials == 0
+      assert $applied_pct == 20
+    end
+  end
+end
