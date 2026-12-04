@@ -1,0 +1,484 @@
+# Tests for the MagBound / OpenSmartTimer Smart Lock feature plugin
+
+deftest for SmartLock do
+  mock http_busy = () -> 0
+  mock http_request = (string method, string url, string body) -> 1
+  mock http_json_string = (string path) -> ""
+  mock http_json_int = (string path) -> 600000
+  mock notify = (string text) -> 0
+  mock log = (string msg) -> 0
+  mock millis = () -> 1000
+  mock request_motor_control = () -> 0
+  mock release_motor_control = () -> 0
+  mock set_motor_speed = (int speed) -> 0
+
+  describe "safety defaults" do
+    test "does nothing when disabled" do
+      emit :mode_set with 1
+      emit :orgasm_denial with 350
+      emit :orgasm_start
+      emit :tick with 2000
+      expect http_request not called
+      expect request_motor_control not called
+      assert $game == 0
+      assert $edges == 0
+    end
+
+    test "no game when the edge goal is 0" do
+      config do
+        bool enabled = true
+        int game_goal = 0
+      end
+
+      emit :mode_set with 1
+      assert $game == 0
+      expect notify not called
+    end
+  end
+
+  describe "edging game" do
+    test "pressing AUTO starts the game" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      assert $game == 1
+      expect notify called with "Edge game: 0/5"
+    end
+
+    test "edges count toward the goal without touching the lock" do
+      config do
+        bool enabled = true
+        int game_goal = 3
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      expect notify called with "Edge 1/3"
+      emit :orgasm_denial with 310
+      expect notify called with "Edge 2/3"
+      emit :tick with 1100
+      assert $pending_release == 0
+      assert $pending_delta_ms == 0
+      assert $edges == 2
+    end
+
+    test "Unlock After Orgasm: motor at full until Max Finish s, then stop, hand back, unlock" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 2
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 310
+      assert $game == 2
+      expect request_motor_control called
+      expect set_motor_speed called with 255
+      expect notify called with "Goal! Finish now"
+
+      emit :tick with 30000
+      expect release_motor_control not called
+      expect http_request not called
+
+      emit :tick with 61000
+      assert $game == 3
+      expect set_motor_speed called with 0
+      expect notify called with "Time's up"
+      expect release_motor_control not called
+
+      # Give the motor 300 ms to actually stop before handing it back.
+      emit :tick with 61100
+      assert $game == 3
+      expect release_motor_control not called
+
+      emit :tick with 61300
+      assert $game == 0
+      expect release_motor_control called
+      assert $pending_release == 1
+
+      # release_motor_control switches the device to manual; that must not count as quitting.
+      emit :mode_set with 0
+      expect notify not called with "Game over: unlocking"
+
+      emit :tick with 61400
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      assert $edges == 0
+    end
+
+    test "Unlock After Orgasm off: the goal unlocks right away" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 1
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $game == 0
+      assert $pending_release == 1
+      expect notify called with "Goal! Unlocking"
+      expect request_motor_control not called
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+    end
+
+    test "stopping early (manual mode) ends the game and unlocks" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :mode_set with 0
+      assert $game == 0
+      expect notify called with "Game over: unlocking"
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+    end
+
+    test "STOP during the finish phase also unlocks" do
+      config do
+        bool enabled = true
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $game == 2
+      emit :mode_set with 0
+      assert $game == 0
+      assert $pending_release == 1
+    end
+
+  end
+
+  describe "time per edge" do
+    test "adds time per edge during the game, capped at max added time" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 10
+        int lock_min = 0
+        int edge_s = 45
+        int max_added_min = 1
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      expect notify called with "Edge 1/10 +45s"
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/adjust", "{\"delta_ms\":45000}"
+      emit :http_response with 200
+
+      emit :orgasm_denial with 310
+      expect notify called with "Edge 2/10 +15s 10:00"
+      assert $added_ms == 60000
+
+      emit :orgasm_denial with 320
+      expect notify called with "Edge 3/10 (time cap) 10:00"
+      assert $pending_delta_ms == 15000
+    end
+
+    test "without a game, edges remove time when Edges Remove Time is on" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 0
+        int edge_s = 30
+        bool edge_removes = true
+      end
+
+      emit :orgasm_denial with 300
+      expect notify called with "Lock -30s"
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/adjust", "{\"delta_ms\":-30000}"
+    end
+
+    test "a rejected adjust gives the added time back to the cap" do
+      config do
+        bool enabled = true
+        int game_goal = 0
+        int edge_s = 60
+      end
+
+      emit :orgasm_denial with 300
+      emit :tick with 1100
+      emit :http_response with 409
+      assert $added_ms == 0
+    end
+
+    test "an adjust that timed out stays counted against the cap" do
+      config do
+        bool enabled = true
+        int game_goal = 0
+        int edge_s = 60
+      end
+
+      emit :orgasm_denial with 300
+      emit :tick with 1100
+      emit :http_response with -1
+      assert $added_ms == 60000
+    end
+
+    test "the cap holds over many edges, timeouts and new games" do
+      config do
+        bool enabled = true
+        int game_goal = 100
+        int lock_min = 0
+        int edge_s = 600
+        int max_added_min = 30
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 300
+      emit :tick with 1200
+      emit :http_response with -1
+      emit :orgasm_denial with 300
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $added_ms == 1800000
+
+      # Already at the cap: further edges add nothing, even across a new game.
+      emit :orgasm_denial with 300
+      assert $pending_delta_ms == 0
+      emit :mode_set with 2
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      assert $added_ms == 1800000
+      assert $pending_delta_ms == 0
+    end
+
+    test "a new lock session starts the added time from zero" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int edge_s = 60
+      end
+
+      $added_ms = 900000
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $added_ms == 0
+    end
+  end
+
+  describe "orgasm unlock and release errors" do
+    test "a detected orgasm unlocks when Unlock On Orgasm is on" do
+      config do
+        bool enabled = true
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      assert $pending_release == 1
+    end
+
+    test "an orgasm in the finish phase stops the motor, then unlocks" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        bool orgasm_unlock = true
+        int game_goal = 1
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $game == 2
+      emit :orgasm_start
+      assert $game == 3
+      expect set_motor_speed called with 0
+      expect notify called with "Orgasm: unlocking"
+      assert $pending_release == 0
+
+      emit :tick with 1200
+      expect release_motor_control not called
+      emit :tick with 1300
+      assert $game == 0
+      expect release_motor_control called
+      assert $pending_release == 1
+      emit :tick with 1400
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+    end
+
+    test "an orgasm before the goal ends the game and unlocks" do
+      config do
+        bool enabled = true
+        bool orgasm_unlock = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_start
+      assert $game == 0
+      assert $pending_release == 1
+      expect request_motor_control not called
+    end
+
+    test "release retries twice, then reports offline" do
+      config do
+        bool enabled = true
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      emit :tick with 1100
+      emit :http_response with -1
+      assert $pending_release == 1
+      emit :tick with 1200
+      emit :http_response with -1
+      emit :tick with 1300
+      emit :http_response with -1
+      expect notify called with "Unlock failed (offline)"
+      assert $pending_release == 0
+    end
+
+    test "a sealed timer refuses the release" do
+      config do
+        bool enabled = true
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      emit :tick with 1100
+      emit :http_response with 409
+      expect notify called with "Unlock refused (sealed?)"
+      assert $pending_release == 0
+    end
+  end
+
+  describe "starting the lock" do
+    test "starting the game starts the lock for Lock Time" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 5
+        int lock_min = 30
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
+      emit :http_response with 200
+      expect notify called with "Locked (30 min)"
+      assert $game == 1
+    end
+
+    test "an already running timer is kept and the game goes on" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 409
+      expect notify called with "Lock already active?"
+      assert $game == 1
+      assert $pending_start == 0
+    end
+
+    test "start retries twice when the timer is offline" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with -1
+      assert $pending_start == 1
+      emit :tick with 1200
+      emit :http_response with -1
+      emit :tick with 1300
+      emit :http_response with -1
+      expect notify called with "Lock failed (offline)"
+      assert $pending_start == 0
+    end
+
+    test "quitting before the start is sent cancels it and releases instead" do
+      config do
+        bool enabled = true
+        string host = "timer.local"
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :mode_set with 0
+      emit :tick with 1100
+      expect http_request not called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+    end
+
+    test "Lock Time 0 leaves the timer alone" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_request not called with "POST", "http://smarttimer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
+      expect http_request called with "GET", "http://smarttimer.local/api/v1/status", ""
+    end
+
+    test "edge messages show the lock time left" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $lock_left_ms == 600000
+      emit :orgasm_denial with 300
+      expect notify called with "Edge 1/5 10:00"
+    end
+
+    test "the finish phase counts down" do
+      config do
+        bool enabled = true
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 40
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :tick with 11000
+      expect notify called with "Finish: 30s"
+      emit :tick with 31000
+      expect notify called with "Finish: 10s"
+      emit :tick with 37000
+      expect notify called with "Finish: 4s"
+    end
+  end
+end
