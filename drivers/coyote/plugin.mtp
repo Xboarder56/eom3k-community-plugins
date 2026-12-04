@@ -1,0 +1,319 @@
+# DG-Lab Coyote 3.0 Driver Plugin for EOM3K
+#
+# Compact local BLE driver for the DG-Lab Coyote 3.0 dual-channel e-stim box
+# (V3 B0/BF protocol on service 180C, write characteristic 150A, notifications
+# on 150B, battery on 1500).
+#
+# Operating modes:
+#   1 = Follow Motor — scales Channel A/B strength to EOM motor speed (0-255)
+#   2 = Denial Zap   — silent while edging; zaps when Denied count ticks up
+#   3 = Follow + Zap — follows motor speed and spikes to full limit on denial
+#
+# Waveform patterns (ported from Magical Wardrobe .pulse presets):
+#   1=Breathing, 2=Tide, 3=Pulsating, 4=Heartbeat, 5=Rhythmic, 6=Tease
+#
+# Author: Xboarder56
+# License: MIT
+#
+defplugin CoyoteDriver do
+  @display_name "DG-Lab Coyote 3"
+  @version      "0.1.0"
+  @sdk_version  "~> 1.1.0"
+  @type         "ble_driver"
+  @description  "BLE driver for DG-Lab Coyote 3.0 dual-channel e-stim with patterns and denial zap"
+  @author       "Xboarder56"
+  @license      "MIT"
+  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
+  @permissions  ["ble:write", "ble:read", "ble:notify", "arousal:read"]
+
+  match do
+    ble_name_prefix "47L121"
+  end
+
+  config do
+    # Mode (1=Motor 2=Denial 3=Both)
+    int mode = 1, min: 1, max: 3
+
+    # Channel A Limit (0=Off)
+    int channel_a_limit = 25, min: 0, max: 200
+
+    # Channel B Limit (0=Off)
+    int channel_b_limit = 0, min: 0, max: 200
+
+    # Pattern (1=Breathe 2=Tide 3=Pulse 4=Heart 5=Rhythm 6=Tease)
+    int pattern = 1, min: 1, max: 6
+
+    # Alternate A/B Phase
+    bool alternate_channels = false
+
+    # Denial Zap Duration (sec)
+    int punishment_seconds = 2, min: 1, max: 10
+  end
+
+  globals do
+    int ready = 0
+    int speed = 0
+    int punish_until_ms = 0
+    int last_tx_ms = 0
+    int tick_idx = 0
+    int zero_bursts = 0
+    int sent_limit_a = 999
+    int sent_limit_b = 999
+    int loaded_pat = 0
+    int period = 12
+    int half_period = 6
+    int last_str_a = 0
+    int last_str_b = 0
+    int amp_tbl[26]
+    int freq_tbl[26]
+    int bf[7]
+    int pkt[20]
+  end
+
+  def load_pattern(int pat) do
+    int p
+    int hp
+    p = 12
+    hp = 6
+
+    if pat == 1 do
+      hex_to_bytes("0014283c5064646400000000", $amp_tbl)
+      hex_to_bytes("0a0a0a0a0a0a0a0a0a0a0a0a", $freq_tbl)
+    end
+    if pat == 2 do
+      p = 22
+      hp = 11
+      hex_to_bytes("001121324353645c544c44001121324353645c544c44", $amp_tbl)
+      hex_to_bytes("0a0c0d0f101213151618191b1c1e1f2122242527282a", $freq_tbl)
+    end
+    if pat == 3 do
+      p = 8
+      hp = 4
+      hex_to_bytes("6400644321000000", $amp_tbl)
+      hex_to_bytes("0a0a0a0a0a0a0a0a", $freq_tbl)
+    end
+    if pat == 4 do
+      p = 16
+      hp = 8
+      hex_to_bytes("646400000000004b535c640000000000", $amp_tbl)
+      hex_to_bytes("6e6e0a0a0a0a0a0a0a0a0a0a0a0a0a0a", $freq_tbl)
+    end
+    if pat == 5 do
+      p = 26
+      hp = 13
+      hex_to_bytes("0014283c50640019324b64002143640032640064006400640064", $amp_tbl)
+      hex_to_bytes("0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a", $freq_tbl)
+    end
+    if pat == 6 do
+      p = 16
+      hp = 8
+      hex_to_bytes("0019324b646464000000006400640064", $amp_tbl)
+      hex_to_bytes("0a0c0e10121416181a1c0a0a0a0a0a0a", $freq_tbl)
+    end
+
+    $period = p
+    $half_period = hp
+    $loaded_pat = pat
+  end
+
+  def send_soft_limits() do
+    int lim_a
+    int lim_b
+    lim_a = config.channel_a_limit
+    lim_b = config.channel_b_limit
+    hex_to_bytes("bf000080808080", $bf)
+    $bf[1] = lim_a
+    $bf[2] = lim_b
+    $sent_limit_a = lim_a
+    $sent_limit_b = lim_b
+    ble_write_no_response($bf)
+  end
+
+  def send_b0(int str_a, int str_b, int freq_a, int amp_a, int freq_b, int amp_b) do
+    int ab
+    int fa2
+    int aa2
+    int fb2
+    int ab2
+
+    $last_str_a = str_a
+    $last_str_b = str_b
+    ab = str_a + (str_b * 256)
+    fa2 = freq_a * 257
+    aa2 = amp_a * 257
+    fb2 = freq_b * 257
+    ab2 = amp_b * 257
+
+    bytes_clear($pkt)
+    bytes_append_int($pkt, 4016, 2)
+    bytes_append_int($pkt, ab, 2)
+    bytes_append_int($pkt, fa2, 2)
+    bytes_append_int($pkt, fa2, 2)
+    bytes_append_int($pkt, aa2, 2)
+    bytes_append_int($pkt, aa2, 2)
+    bytes_append_int($pkt, fb2, 2)
+    bytes_append_int($pkt, fb2, 2)
+    bytes_append_int($pkt, ab2, 2)
+    bytes_append_int($pkt, ab2, 2)
+    ble_write_no_response($pkt)
+  end
+
+  on :connect do
+    $ready = 0
+    $speed = 0
+    $punish_until_ms = 0
+    $last_tx_ms = 0
+    $tick_idx = 0
+    $zero_bursts = 0
+    $sent_limit_a = 999
+    $sent_limit_b = 999
+    $loaded_pat = 0
+
+    log("coyote: connected")
+    return 0 if ble_use_characteristic("150A") == 0
+
+    if ble_request_mtu() != 0 do
+      send_soft_limits()
+      $ready = 1
+    end
+  end
+
+  on :ble_mtu with mtu do
+    if ble_subscribe("150B") != 0 do
+      send_soft_limits()
+      $ready = 1
+    end
+  end
+
+  on :ble_subscribed with status do
+    if ble_read("1500") != 0 do
+      send_soft_limits()
+      $ready = 1
+    end
+  end
+
+  on :ble_read with len do
+    if len > 0 do
+      ble_rx_byte(0) |> to_string() |> concat("coyote: battery ", $_, "%") |> log()
+    end
+    send_soft_limits()
+    $ready = 1
+  end
+
+  on :ble_notify with len do
+    return 0
+  end
+
+  on :disconnect do
+    $ready = 0
+    $speed = 0
+    $punish_until_ms = 0
+    $zero_bursts = 0
+    log("coyote: disconnected")
+  end
+
+  on :speed_change with speed do
+    $speed = speed
+    if speed > 0 and config.mode != 2 do
+      $zero_bursts = 2
+    end
+  end
+
+  on :orgasm_denial with level do
+    if config.mode >= 2 do
+      $punish_until_ms = millis() + (config.punishment_seconds * 1000)
+      $zero_bursts = 2
+    end
+  end
+
+  on :tick with now do
+    int active
+    int mode
+    int pat
+    int lim_a
+    int lim_b
+    int str_a
+    int str_b
+    int tick_b
+    int freq_a
+    int amp_a
+    int freq_b
+    int amp_b
+
+    return 0 if $ready == 0
+    return 0 if (now - $last_tx_ms) < 100
+    return 0 if ble_tx_busy() != 0
+
+    lim_a = config.channel_a_limit
+    lim_b = config.channel_b_limit
+    if lim_a != $sent_limit_a or lim_b != $sent_limit_b do
+      $last_tx_ms = now
+      send_soft_limits()
+      return 0
+    end
+
+    if $punish_until_ms > 0 do
+      if now < $punish_until_ms do
+        active = 255
+      else
+        $punish_until_ms = 0
+      end
+    end
+
+    mode = config.mode
+    if active == 0 and mode != 2 do
+      active = $speed
+    end
+
+    str_a = round(active * lim_a / 255)
+    str_b = round(active * lim_b / 255)
+
+    if str_a == 0 and str_b == 0 do
+      if $zero_bursts > 0 do
+        $last_tx_ms = now
+        $zero_bursts = $zero_bursts - 1
+        send_b0(0, 0, 10, 0, 10, 0)
+      end
+      return 0
+    end
+
+    $last_tx_ms = now
+    $zero_bursts = 2
+
+    pat = config.pattern
+    if pat != $loaded_pat do
+      load_pattern(pat)
+      $tick_idx = 0
+    end
+
+    if $tick_idx >= $period do
+      $tick_idx = 0
+    end
+
+    tick_b = $tick_idx
+    if config.alternate_channels do
+      tick_b = $tick_idx + $half_period
+      if tick_b >= $period do
+        tick_b = tick_b - $period
+      end
+    end
+
+    freq_a = 10
+    freq_b = 10
+    if str_a > 0 do
+      freq_a = $freq_tbl[$tick_idx]
+      amp_a = $amp_tbl[$tick_idx]
+    end
+    if str_b > 0 do
+      freq_b = $freq_tbl[tick_b]
+      amp_b = $amp_tbl[tick_b]
+    end
+
+    $tick_idx = $tick_idx + 1
+    if $tick_idx >= $period do
+      $tick_idx = 0
+    end
+    send_b0(str_a, str_b, freq_a, amp_a, freq_b, amp_b)
+  end
+end

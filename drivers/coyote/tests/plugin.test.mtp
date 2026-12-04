@@ -1,0 +1,173 @@
+# Tests for the DG-Lab Coyote 3.0 BLE driver
+
+deftest for CoyoteDriver do
+  mock ble_use_characteristic = (string uuid) -> 1
+  mock ble_request_mtu = () -> 0
+  mock ble_subscribe = (string uuid) -> 0
+  mock ble_read = (string uuid) -> 0
+  mock ble_rx_byte = (int idx) -> 85
+  mock ble_tx_busy = () -> 0
+  mock ble_write_no_response = (int data) -> 0
+  mock hex_to_bytes = (string hex, int out) -> 0
+  mock bytes_clear = (int out) -> 0
+  mock bytes_append_int = (int out, int val, int sz) -> 0
+  mock log = (string msg) -> 0
+  mock millis = () -> 1000
+
+  describe "GATT handshake and soft limits" do
+    test "negotiates MTU, subscribes 150B, reads battery, and writes BF soft limits" do
+      config do
+        int channel_a_limit = 35
+        int channel_b_limit = 15
+      end
+
+      emit :connect
+      expect ble_use_characteristic called with "150A"
+      expect ble_request_mtu called
+      assert $ready == 0
+
+      emit :ble_mtu with 185
+      expect ble_subscribe called with "150B"
+
+      emit :ble_subscribed with 0
+      expect ble_read called with "1500"
+
+      emit :ble_read with 1
+      assert $ready == 1
+      assert $sent_limit_a == 35
+      assert $sent_limit_b == 15
+      expect ble_write_no_response called == 1 times
+    end
+  end
+
+  describe "waveform pattern loader" do
+    test "loads period, half_period, and hex envelopes for all 6 presets" do
+      call load_pattern(1)
+      assert $period == 12
+      assert $half_period == 6
+
+      call load_pattern(2)
+      assert $period == 22
+      assert $half_period == 11
+
+      call load_pattern(3)
+      assert $period == 8
+      assert $half_period == 4
+
+      call load_pattern(4)
+      assert $period == 16
+      assert $half_period == 8
+
+      call load_pattern(5)
+      assert $period == 26
+      assert $half_period == 13
+
+      call load_pattern(6)
+      assert $period == 16
+      assert $half_period == 8
+    end
+  end
+
+  describe "motor-follow mode and channel scaling" do
+    setup do
+      emit :connect
+      emit :ble_mtu with 185
+      emit :ble_subscribed with 0
+      emit :ble_read with 1
+    end
+
+    test "re-pushes BF on limit change, scales A/B strengths, and wraps tick_idx" do
+      config do
+        int mode = 1
+        int channel_a_limit = 40
+        int channel_b_limit = 20
+        int pattern = 1
+      end
+
+      emit :speed_change with 255
+      emit :tick with 200
+      assert $sent_limit_a == 40
+      assert $sent_limit_b == 20
+      expect ble_write_no_response called == 2 times
+
+      emit :tick with 300
+      assert $loaded_pat == 1
+      assert $last_str_a == 40
+      assert $last_str_b == 20
+      assert $tick_idx == 1
+      expect ble_write_no_response called == 3 times
+
+      $tick_idx = 11
+      emit :speed_change with 128
+      emit :tick with 400
+      assert $last_str_a == 20
+      assert $last_str_b == 10
+      assert $tick_idx == 0
+    end
+
+    test "sends two explicit zero B0 frames on stop then goes quiet" do
+      config do
+        int mode = 1
+        int channel_a_limit = 25
+      end
+
+      emit :speed_change with 255
+      emit :tick with 200
+      assert $last_str_a == 25
+      expect ble_write_no_response called == 2 times
+
+      emit :speed_change with 0
+      emit :tick with 300
+      assert $last_str_a == 0
+      assert $zero_bursts == 1
+      expect ble_write_no_response called == 3 times
+
+      emit :tick with 400
+      assert $zero_bursts == 0
+      expect ble_write_no_response called == 4 times
+
+      emit :tick with 500
+      expect ble_write_no_response called == 4 times
+    end
+  end
+
+  describe "denial punishment mode" do
+    setup do
+      emit :connect
+      emit :ble_mtu with 185
+      emit :ble_subscribed with 0
+      emit :ble_read with 1
+    end
+
+    test "mode 2 stays silent on motor speed and zaps for punishment_seconds on orgasm_denial" do
+      config do
+        int mode = 2
+        int channel_a_limit = 50
+        int punishment_seconds = 2
+        int pattern = 4
+      end
+
+      emit :tick with 200
+      assert $sent_limit_a == 50
+      expect ble_write_no_response called == 2 times
+
+      emit :speed_change with 200
+      emit :tick with 300
+      assert $zero_bursts == 0
+      expect ble_write_no_response called == 2 times
+
+      mock millis = () -> 1000
+      emit :orgasm_denial with 300
+      assert $punish_until_ms == 3000
+
+      emit :tick with 1500
+      assert $last_str_a == 50
+      expect ble_write_no_response called == 3 times
+
+      emit :tick with 3100
+      assert $punish_until_ms == 0
+      assert $last_str_a == 0
+      expect ble_write_no_response called == 4 times
+    end
+  end
+end
