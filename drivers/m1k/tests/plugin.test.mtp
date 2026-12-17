@@ -251,7 +251,8 @@ deftest for M1kDriver do
       emit :connect
       expect ble_secure called
       assert $ready == 1
-      expect ble_write not called
+      assert $last_kind == 2
+      expect ble_write called == 1 times
 
       emit :speed_change with 100
       assert $last_kind == 2

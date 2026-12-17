@@ -11,8 +11,8 @@
 # Every stop on the EOM (STOP button, a stop from a client, the motor going
 # to 0, leaving a session) reaches driver plugins as speed_change 0, so that
 # is the one place the stop is sent. The stop is also sent when the M1K
-# connects, when the Enabled setting is turned off, and once more a second
-# after each stop.
+# connects (before a secure link too), when the Enabled setting is turned
+# off, and once more a second after each stop.
 #
 # Keepalive: while the speed is above 0 the current speed command is resent
 # about once a second, so M1K firmware with a command timeout keeps running
@@ -131,6 +131,7 @@ defplugin M1kDriver do
     $ready = 1
 
     if config.secure do
+      send(0)
       refuse() if ble_secure() != 0
       return 0
     end

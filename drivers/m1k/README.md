@@ -50,9 +50,9 @@ response, to the M1K's command characteristic (service
 | Motor speed 0 | `S01BV0` + line feed (stop) |
 
 Every stop on the EOM (the STOP button, a stop from a connected app, the motor going to 0, the
-end of a session) sends the stop. The stop is also sent when the M1K connects, when **Enabled**
-is turned off, and once more a second after each stop. A speed that **Max Speed** scales down to
-0 is sent as the stop.
+end of a session) sends the stop. The stop is also sent when the M1K connects (with **Secure
+Link** on too), when **Enabled** is turned off, and once more a second after each stop. A speed
+that **Max Speed** scales down to 0 is sent as the stop.
 
 ### Keepalive
 
