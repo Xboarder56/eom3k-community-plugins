@@ -23,7 +23,7 @@ defplugin CoyoteDriver do
   @description  "BLE driver for DG-Lab Coyote 3.0 dual-channel e-stim with patterns and denial zap"
   @author       "Xboarder56"
   @license      "MIT"
-  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
   @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
   @permissions  ["ble:write", "ble:read", "ble:notify", "arousal:read"]
 

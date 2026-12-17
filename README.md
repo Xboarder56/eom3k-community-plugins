@@ -1,77 +1,107 @@
-# Edge-o-Matic 3000 Plugins
+# EOM3000 Community Plugins
 
-Community plugins and drivers for the Edge-o-Matic 3000.
+Plugins and Bluetooth drivers for the Maus-Tec Edge-o-Matic 3000, maintained alongside the
+[EOM3000 community firmware](https://github.com/Xboarder56/eom3k-community-firmware).
 
-## Structure
+This is a community fork of [MausTec/eom-plugins](https://github.com/MausTec/eom-plugins). It is
+not affiliated with or endorsed by Maus-Tec. Maus-Tec's own plugins are kept here unchanged apart
+from fixes, and the community plugins are added next to them. Most plugins also run on Maus-Tec's
+firmware 2.1. The "Firmware" column says what each one needs.
 
-- **drivers/** - Bluetooth device drivers (Nobra, Lovense, etc.)
-- **features/** - Session enhancement plugins (edge delay, post-orgasm control, etc.)
-- **apps/** - Full application plugins (future)
+> **Safety.** A plugin can start and stop motors and other outputs. Try a new plugin, or a new
+> version of one, with nothing attached first, and keep the device's STOP within reach. Plugins
+> marked *experimental* have not been tried with the real hardware yet.
 
-## Installation
+## Plugins
 
-Download plugins from the
-[Releases page](https://github.com/MausTec/eom-plugins/releases). Each plugin is
-released on its own, as a zip named after the plugin and version, for example
-`lovense-driver-1.0.0.zip`.
+### Bluetooth drivers (`drivers/`)
 
-1. On your device's SD card, find or create a folder called `plugins`
-   (lowercase, at the top level of the card).
-2. Unzip the plugin you downloaded. It contains a folder named after the plugin
-   (e.g. `lovense-driver/`) with a `plugin.json` inside.
-3. Copy that whole folder into `plugins/` and restart the device.
+A driver connects to a toy found with the device's Bluetooth scan and follows the device's motor
+speed.
 
-Every release also has a matching `.sha256` file if you want to verify your
-download.
+| Plugin | Device | Firmware | From |
+|---|---|---|---|
+| [lovense](drivers/lovense) | Lovense toys with one vibration motor | 2.0.2+ | Maus-Tec |
+| [lovense-edge](drivers/lovense-edge) | Lovense Edge and Edge 2 (two motors) | 2.0.2+ | Maus-Tec |
+| [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air) | 2.0.2+ | Maus-Tec |
+| [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation) | 2.0.2+ | Maus-Tec |
+| [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec |
+| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial | 2.1.0-rc.4+ | Community |
 
-The source code in this repository is not directly installable: it needs to be
-compiled first, which is what the release zips are. Do not copy folders out of
-a clone of this repository.
+### Features (`features/`)
 
-App `*.mpk` files should be copied to the `apps/` directory.
+| Plugin | What it does | Firmware | From |
+|---|---|---|---|
+| [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community |
+| [smart-lock](features/smart-lock) | Edging game and penalties with an OpenSmartTimer / MagBound lock over Wi-Fi | 2.1.0-rc.4+ | Community |
+| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time | 2.1 | Maus-Tec |
+| [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec |
 
-## Development
+Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runtime stress test) and
+`hw-api-smoke-test` (drives the motor, LEDs and lock on its own).
 
-Plugins are developed using the Maus-Tec Software Development Kit to compile and test the `*.mtp`
-Maus-Tec Plugin language. The `*.mtp` file is the source code. A `plugin.json` is the compiled
-artifact that your device runs, so it is **not** committed to this repository, and pull requests
-that edit one will be rejected. Change the `.mtp` source instead.
+## Installing a plugin
 
-The MT-SDK is available here: [github.com/MausTec/mt-sdk](https://github.com/maustec/mt-sdk).
+No packaged releases are published from this fork yet, so build the plugin first (see
+[Building](#building)). That gives you `<plugin>/dist/plugin.json`. Do not copy the `plugin.mtp`
+source: the device only runs the compiled `plugin.json`.
 
-You can install it via NPM: `npm i -g @maustec/mt-sdk`. The version this repository is built with is
-pinned in [`.mt-sdk-version`](.mt-sdk-version); install that exact version to get the same output as CI.
+- **Community firmware 2.1.1 or newer:** open the device's web page, go to **Plugins**, then
+  **Install a plugin**, and pick the `plugin.json`. The device loads it without a restart where
+  it can. Each plugin's settings are on the same page (2.1.3).
+- **Any firmware, from the SD card:** create `plugins/<plugin-name>/` at the top level of the
+  card, put `plugin.json` in it, and restart the device.
 
-From the root of this repository:
+Feature plugins that drive an output ship turned off: turn them on in the plugin's settings
+(Plugin Settings on the device, or the web page). A driver works once its toy is paired and
+connected.
+
+## Building
+
+Plugins are written in MTP, Maus-Tec's plugin language, and compiled with
+[mt-sdk](https://github.com/MausTec/mt-sdk). The `.mtp` file is the source. `dist/plugin.json` is
+the compiled output, so it is never committed: CI rejects a change that commits one.
 
 ```sh
+npm i -g @maustec/mt-sdk@$(cat .mt-sdk-version)   # the version CI uses
+
 mt-sdk build     # compile every plugin to <plugin>/dist/plugin.json
-mt-sdk test      # run every *.test.mtp file under each plugin's tests/ folder
-mt-sdk package   # create dist/packages/<name>-<version>.zip (+ .sha256) for each plugin
+mt-sdk test      # run every tests/*.test.mtp
+mt-sdk package   # dist/packages/<name>-<version>.zip and .sha256
 ```
 
-Pull requests are built and tested automatically. A PR should include updated tests under the
-plugin's `tests/` folder whenever behavior changes.
+## Writing a plugin
 
-The MTP and Test MTP syntax is heavily inspired by Elixir. The plugin execution runtime is very
-action sequence oriented, so the best mental model is data transformation through pipes, and pure
-functions. This is why Elixir-ish.
+- Start from a plugin of the same kind: [coyote](drivers/coyote) for a Bluetooth driver, or
+  [sensitivity-per-denial](features/sensitivity-per-denial) for a feature.
+- `@platforms` says which firmware a plugin runs on. Plugins that use functions added by the
+  community firmware point at a manifest in [`api/`](api) (for example
+  `file:../../api/eom3k-2.1.0-rc.7.json`); the firmware's
+  [plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md)
+  describes those functions.
+- Put tests under the plugin's `tests/` folder and keep them passing. Every push and pull request
+  runs `mt-sdk build` and `mt-sdk test`.
+- Default to off, and stop every output the plugin started when it is turned off, unloaded or
+  disconnected.
+- [`tools/ble_emulator`](tools/ble_emulator) emulates Bluetooth toys on a Mac, so a device can
+  connect to it while you watch the traffic.
+
+MTP looks a lot like Elixir: plugins are chains of actions that transform data through pipes.
 
 ## Releasing
 
-Releases are cut per plugin. Bump the plugin's `@version` in its `plugin.mtp`, merge it, then push a
-tag named `<plugin-name>-v<version>`, where the plugin name is the `name` in its compiled
-`plugin.json` (for example `lovense-driver`):
+Releases are cut per plugin. Bump `@version` in its `plugin.mtp`, merge, then push a tag named
+`<plugin-name>-v<version>`, where the name is the `name` in its compiled `plugin.json`:
 
 ```sh
-git tag lovense-driver-v1.0.1
-git push origin lovense-driver-v1.0.1
+git tag coyote-driver-v0.1.1
+git push origin coyote-driver-v0.1.1
 ```
 
-The release workflow runs the tests, checks that the tag matches the plugin's name and version,
-packages it with `mt-sdk package`, and attaches the zip and checksum to a GitHub release. Publishing
-to Maus Hub will be added to this workflow when `mt-sdk release` is available.
+The release workflow tests the plugin, checks the tag against its name and version, and attaches
+the zip and checksum to a GitHub release.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE)
+MIT, see [LICENSE](LICENSE) (© Maus-Tec LLC). Community plugins are under the same licence, ©
+their authors.

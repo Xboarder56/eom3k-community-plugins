@@ -1,6 +1,6 @@
 # BLE Device Emulator
 
-macOS CoreBluetooth peripheral emulator for testing eom-plugins BLE drivers
+macOS CoreBluetooth peripheral emulator for testing the BLE drivers in this repository
 without physical hardware. Advertises as a real device would and replies to
 protocol commands, so a real EoM can connect to it and you can watch the traffic.
 

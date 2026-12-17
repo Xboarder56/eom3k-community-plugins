@@ -36,7 +36,7 @@ defplugin SmartLock do
   @description  "Edging game and edge penalties for an OpenSmartTimer / MagBound lock over Wi-Fi"
   @author       "Xboarder56"
   @license      "MIT"
-  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
   @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
   @permissions  ["net:http", "arousal:read", "motor:write", "ui:notify"]
 
