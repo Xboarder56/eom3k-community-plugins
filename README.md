@@ -27,6 +27,7 @@ speed.
 | [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation) | 2.0.2+ | Maus-Tec |
 | [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec |
 | [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial | 2.1.0-rc.4+ | Community |
+| [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community |
 
 ### Features (`features/`)
 

@@ -32,7 +32,7 @@ defplugin M1kDriver do
   @description  "Experimental BLE driver for the Maus-Tec Mercury 1000 (M1K), same commands as the Maus-Link cable"
   @author       "Xboarder56"
   @license      "MIT"
-  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
   @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
   @permissions  ["ble:write", "ble:secure", "ui:notify"]
 
