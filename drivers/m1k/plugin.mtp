@@ -1,0 +1,183 @@
+# Maus-Tec Mercury 1000 (M1K) Bluetooth Driver Plugin for EOM3K
+#
+# Drives an M1K over Bluetooth LE the way the EOM drives it over the
+# Maus-Link cable: the same TS-code text, written to the M1K's command
+# characteristic (service 9e509237-9609-4bd8-aec1-1fabe37efd39,
+# characteristic e4e9bb1a-dbe8-4626-9c9e-eecf2eebfb16, write with response).
+#
+#   motor speed > 0  ->  "T00BV<speed>\n"   (T0 reciprocating move, byte speed)
+#   motor speed 0    ->  "S01BV0\n"         (S1 stop)
+#
+# Every stop on the EOM (STOP button, a stop from a client, the motor going
+# to 0, leaving a session) reaches driver plugins as speed_change 0, so that
+# is the one place the stop is sent. The stop is also sent when the M1K
+# connects, when the Enabled setting is turned off, and once more a second
+# after each stop.
+#
+# Keepalive: while the speed is above 0 the current speed command is resent
+# about once a second, so M1K firmware with a command timeout keeps running
+# only while the EOM is alive.
+#
+# Experimental: not yet tried with a device. See README.md for the safety
+# notes.
+#
+# Author: Xboarder56
+# License: MIT
+#
+defplugin M1kDriver do
+  @display_name "Mercury 1000"
+  @version      "0.1.0"
+  @sdk_version  "~> 1.1.0"
+  @type         "ble_driver"
+  @description  "Experimental BLE driver for the Maus-Tec Mercury 1000 (M1K), same commands as the Maus-Link cable"
+  @author       "Xboarder56"
+  @license      "MIT"
+  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
+  @permissions  ["ble:write", "ble:secure", "ui:notify"]
+
+  match do
+    ble_name_prefix "Mercury"
+  end
+
+  config do
+    # Enabled
+    bool enabled = true
+
+    # Max Speed
+    int max_speed = 255, min: 1, max: 255
+
+    # Secure Link
+    bool secure = false
+  end
+
+  globals do
+    int ready = 0
+    int speed = 0
+    int last_kind = 0
+    int last_val = 0
+    int last_tx_ms = 0
+    int stop_repeat = 0
+  end
+
+  # ready: 0 = command characteristic not found, nothing is written;
+  # 1 = stops only (waiting for, or refused, a secure link); 2 = driving.
+
+  # EOM motor speed 0-255 -> M1K speed byte, scaled by Max Speed.
+  def m1k_speed(int eom_speed) do
+    int v
+    v = eom_speed
+    v = 0 if v < 0
+    v = 255 if v > 255
+    v = round(v * config.max_speed / 255)
+    v = 255 if v > 255
+    return v
+  end
+
+  # TS-code text for an M1K speed byte, without the line end. As on the
+  # cable, T0 only for a speed above 0, otherwise the S1 stop.
+  def tscode_for(int v) do
+    return "S01BV0" if v <= 0
+    return concat("T00BV", to_string(v))
+  end
+
+  # Writes the command for an EOM speed (with response: the characteristic has
+  # no write-without-response) and records it: last_kind 1 = T0, 2 = S1 stop.
+  def send(int eom_speed) do
+    int v
+    int t
+    return 0 if $ready == 0
+    v = m1k_speed(eom_speed)
+    v = 0 if $ready != 2
+    v = 0 if config.enabled == false
+
+    t = millis()
+    $last_tx_ms = t
+    $last_val = v
+    if v > 0 do
+      $last_kind = 1
+      $stop_repeat = 0
+    else
+      $last_kind = 2
+      $stop_repeat = 1
+    end
+    concat(tscode_for(v), chr(10)) |> ble_write()
+  end
+
+  def go_ready() do
+    $ready = 2
+    log("m1k: ready")
+    send(0)
+  end
+
+  def refuse() do
+    log("m1k: secure link failed, sending stops only")
+    notify("M1K: secure link failed")
+    send(0)
+  end
+
+  on :connect do
+    $ready = 0
+    $speed = 0
+    $last_kind = 0
+    $last_val = 0
+    $stop_repeat = 0
+    log("m1k: connected")
+
+    if ble_use_characteristic("e4e9bb1a-dbe8-4626-9c9e-eecf2eebfb16") == 0 do
+      log("m1k: command characteristic not found, not driving this device")
+      return 0
+    end
+    $ready = 1
+
+    if config.secure do
+      refuse() if ble_secure() != 0
+      return 0
+    end
+
+    go_ready()
+  end
+
+  on :ble_secured with status do
+    return 0 if $ready == 0
+    if status == 0 do
+      log("m1k: link encrypted")
+      go_ready()
+    else
+      $ready = 1
+      refuse()
+    end
+  end
+
+  on :disconnect do
+    $ready = 0
+    $speed = 0
+    $stop_repeat = 0
+    log("m1k: disconnected")
+  end
+
+  # Every EOM stop reaches driver plugins as speed 0: always send the stop.
+  on :speed_change with speed do
+    $speed = speed
+    send(speed)
+  end
+
+  # Keepalive and the repeated stop. A write still queued is replaced by the
+  # next one, so wait until none is pending: a keepalive can never overtake a
+  # stop, and a stop always replaces a pending speed command.
+  on :tick with now do
+    return 0 if $ready != 2
+    return 0 if (now - $last_tx_ms) < 1000
+    return 0 if ble_tx_busy() != 0
+
+    if $last_kind == 1 do
+      send($speed)
+      return 0
+    end
+
+    if $stop_repeat == 1 do
+      send(0)
+      $stop_repeat = 0
+    end
+  end
+end

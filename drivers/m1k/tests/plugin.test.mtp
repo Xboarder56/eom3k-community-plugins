@@ -1,0 +1,300 @@
+# Tests for the Mercury 1000 (M1K) BLE driver
+#
+# The test language has no "\n" escape, so the command text is checked
+# through tscode_for() (text without the line end) and the event paths
+# through last_kind (1 = T0 speed, 2 = S1 stop), last_val and write counts.
+
+deftest for M1kDriver do
+  mock ble_use_characteristic = (string uuid) -> 1
+  mock ble_secure = () -> 0
+  mock ble_tx_busy = () -> 0
+  mock ble_write = (string data) -> 0
+  mock notify = (string text) -> 0
+  mock log = (string msg) -> 0
+  mock millis = () -> 1000
+
+  describe "speed mapping and clamp" do
+    test "full range passes through at the default Max Speed" do
+      call m1k_speed(255)
+      assert result == 255
+      call m1k_speed(128)
+      assert result == 128
+      call m1k_speed(1)
+      assert result == 1
+      call m1k_speed(0)
+      assert result == 0
+    end
+
+    test "out-of-range speeds are clamped to 0-255" do
+      call m1k_speed(300)
+      assert result == 255
+      call m1k_speed(-5)
+      assert result == 0
+    end
+
+    test "Max Speed scales the range" do
+      config do
+        int max_speed = 100
+      end
+
+      call m1k_speed(255)
+      assert result == 100
+      call m1k_speed(128)
+      assert result == 50
+      call m1k_speed(1)
+      assert result == 0
+    end
+
+    test "command text matches the cable driver" do
+      call tscode_for(128)
+      assert result == "T00BV128"
+      call tscode_for(255)
+      assert result == "T00BV255"
+      call tscode_for(1)
+      assert result == "T00BV1"
+      call tscode_for(0)
+      assert result == "S01BV0"
+    end
+  end
+
+  describe "connect" do
+    test "pins the command characteristic and sends a stop" do
+      emit :connect
+      expect ble_use_characteristic called with "e4e9bb1a-dbe8-4626-9c9e-eecf2eebfb16"
+      expect ble_secure not called
+      assert $ready == 2
+      assert $last_kind == 2
+      expect ble_write called == 1 times
+    end
+
+    test "does not write anything when the command characteristic is missing" do
+      mock ble_use_characteristic = (string uuid) -> 0
+      emit :connect
+      assert $ready == 0
+      emit :speed_change with 200
+      emit :speed_change with 0
+      emit :tick with 5000
+      expect ble_write not called
+    end
+  end
+
+  describe "speed commands" do
+    setup do
+      emit :connect
+    end
+
+    test "speed above 0 sends T0 with the speed byte" do
+      emit :speed_change with 128
+      assert $last_kind == 1
+      assert $last_val == 128
+      expect ble_write called == 2 times
+    end
+
+    test "Max Speed caps the speed sent" do
+      config do
+        int max_speed = 100
+      end
+
+      emit :speed_change with 255
+      assert $last_kind == 1
+      assert $last_val == 100
+    end
+
+    test "a speed that Max Speed scales to 0 sends the stop" do
+      config do
+        int max_speed = 100
+      end
+
+      emit :speed_change with 1
+      assert $last_kind == 2
+      assert $last_val == 0
+    end
+  end
+
+  describe "stop paths" do
+    setup do
+      emit :connect
+      emit :speed_change with 200
+    end
+
+    test "motor to 0 (STOP, client stop, leaving the session) sends the stop" do
+      emit :speed_change with 0
+      assert $last_kind == 2
+      assert $last_val == 0
+      expect ble_write called == 3 times
+    end
+
+    test "turning Enabled off sends the stop at the next tick" do
+      config do
+        bool enabled = false
+      end
+
+      mock millis = () -> 2000
+      emit :tick with 2000
+      assert $last_kind == 2
+      expect ble_write called == 3 times
+    end
+
+    test "while Enabled is off speed changes send only stops" do
+      config do
+        bool enabled = false
+      end
+
+      emit :speed_change with 150
+      assert $last_kind == 2
+      assert $last_val == 0
+    end
+
+    test "the stop is repeated once a second later, then nothing" do
+      emit :speed_change with 0
+      expect ble_write called == 3 times
+
+      emit :tick with 1500
+      expect ble_write called == 3 times
+
+      mock millis = () -> 2000
+      emit :tick with 2000
+      assert $last_kind == 2
+      assert $stop_repeat == 0
+      expect ble_write called == 4 times
+
+      emit :tick with 3000
+      emit :tick with 4000
+      expect ble_write called == 4 times
+    end
+
+    test "disconnect stops the keepalive" do
+      emit :disconnect
+      assert $ready == 0
+      emit :tick with 5000
+      expect ble_write called == 2 times
+    end
+  end
+
+  describe "keepalive" do
+    setup do
+      emit :connect
+    end
+
+    test "resends the speed about once a second while running" do
+      emit :speed_change with 180
+      expect ble_write called == 2 times
+
+      emit :tick with 1500
+      expect ble_write called == 2 times
+
+      mock millis = () -> 2000
+      emit :tick with 2000
+      assert $last_kind == 1
+      assert $last_val == 180
+      expect ble_write called == 3 times
+
+      emit :tick with 2500
+      expect ble_write called == 3 times
+
+      mock millis = () -> 3000
+      emit :tick with 3000
+      expect ble_write called == 4 times
+    end
+
+    test "picks up a new Max Speed on the next keepalive" do
+      emit :speed_change with 255
+      assert $last_val == 255
+
+      config do
+        int max_speed = 120
+      end
+
+      emit :tick with 2000
+      assert $last_val == 120
+    end
+
+    test "waits while a write is still pending" do
+      emit :speed_change with 180
+      mock ble_tx_busy = () -> 1
+      emit :tick with 2000
+      expect ble_write called == 2 times
+    end
+
+    test "sends no speed command at 0, only the one repeated stop" do
+      mock millis = () -> 2000
+      emit :tick with 2000
+      assert $last_kind == 2
+      expect ble_write called == 2 times
+
+      mock millis = () -> 3000
+      emit :tick with 3000
+      emit :tick with 4000
+      emit :tick with 9000
+      assert $last_kind == 2
+      expect ble_write called == 2 times
+    end
+  end
+
+  describe "secure link setting" do
+    test "off: no ble_secure, drives at once" do
+      config do
+        bool secure = false
+      end
+
+      emit :connect
+      expect ble_secure not called
+      emit :speed_change with 100
+      assert $last_kind == 1
+    end
+
+    test "on: no speed command until the link is encrypted" do
+      config do
+        bool secure = true
+      end
+
+      emit :connect
+      expect ble_secure called
+      assert $ready == 1
+      expect ble_write not called
+
+      emit :speed_change with 100
+      assert $last_kind == 2
+      assert $last_val == 0
+
+      emit :ble_secured with 0
+      assert $ready == 2
+
+      emit :speed_change with 120
+      assert $last_kind == 1
+      assert $last_val == 120
+    end
+
+    test "on: a failed secure link sends only stops and tells the user" do
+      config do
+        bool secure = true
+      end
+
+      emit :connect
+      emit :ble_secured with -13
+      assert $ready == 1
+      assert $last_kind == 2
+      expect notify called with "M1K: secure link failed"
+
+      emit :speed_change with 200
+      assert $last_kind == 2
+      emit :tick with 5000
+      assert $last_kind == 2
+    end
+
+    test "on: ble_secure refusing to start sends only stops" do
+      config do
+        bool secure = true
+      end
+
+      mock ble_secure = () -> -1
+      emit :connect
+      assert $ready == 1
+      assert $last_kind == 2
+      expect notify called with "M1K: secure link failed"
+
+      emit :speed_change with 200
+      assert $last_kind == 2
+    end
+  end
+end

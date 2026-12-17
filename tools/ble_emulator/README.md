@@ -13,7 +13,7 @@ protocol commands, so a real EoM can connect to it and you can watch the traffic
     cd tools/ble_emulator
     python3 run.py <device>
 
-`<device>` is one of: lovense, lovense-edge, lovense-max, lovense-nora, nobra.
+`<device>` is one of: lovense, lovense-edge, lovense-max, lovense-nora, mercury, nobra.
 
 First run may trigger a macOS Bluetooth permission prompt, you'll have to approve it
 for this terminal in System Settings > Privacy & Security > Bluetooth, then re-run.
