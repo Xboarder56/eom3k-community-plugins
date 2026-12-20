@@ -173,7 +173,9 @@ defplugin SmartLock do
     $lock_left_at = at_ms
   end
 
-  # Stock: read the "/getTimer" reply being delivered,
+  # ---- Stock MagBound firmware helpers: timer_state, reply_char ----
+
+  # Read the "/getTimer" reply being delivered,
   # "<remaining_ms>;<open|closed|...>[;<paused 0|1>]" (lower case, spaces
   # ignored). Returns 0 not a timer
   # reply, 1 open, 2 closed and running, 3 closed and paused, and leaves the
@@ -258,6 +260,8 @@ defplugin SmartLock do
     return 0 if n < 1 or n > 64
     return charat(http_response_body(), 0)
   end
+
+  # ---- end of the stock helpers ----
 
   # Give a time change that was not applied back to the cap.
   def refund() do
@@ -378,8 +382,8 @@ defplugin SmartLock do
     int at
 
     method = "GET"
-    path = "/getTimer"
     body = ""
+    # ---- OpenSmartTimer (/api/v1): kinds 1-5 ----
     if kind < 6 do
       http_set_header("X-OST-Client", "EOM smart-lock")
       path = "/api/v1/status"
@@ -399,6 +403,10 @@ defplugin SmartLock do
       path = "/api/v1/timer/start"
       body = concat("{\"duration_ms\":", to_string(round(config.lock_min * 60000)), "}")
     end
+    # ---- Stock MagBound firmware: kinds 11-19 ----
+    if kind > 10 do
+      path = "/getTimer"
+    end
     if kind == 12 do
       path = "/setMagnetLock?t_state=0"
     end
@@ -408,6 +416,7 @@ defplugin SmartLock do
     if kind > 17 do
       path = concat("/setMagnetLock?t_state=1&i_state=", to_string(round($l_set_s)), "000")
     end
+    # ---- end of the per-firmware part ----
     url = concat("http://", config.host, path)
     rc = http_request(method, url, body)
     if rc > 0 do
@@ -726,24 +735,10 @@ defplugin SmartLock do
       ans = 4
     end
 
+    # ---- OpenSmartTimer (/api/v1): kinds 1-4 ----
     # /api/v1 replies carry the time left.
-    if kind < 6 and status == 200 do
+    if kind < 5 and status == 200 do
       note_left(http_json_int("remaining_ms"))
-    end
-
-    # Firmware check: only a v1 status object means OpenSmartTimer. No answer
-    # (or a 5xx) is no verdict. Anything else is read as a stock timer.
-    if kind == 5 do
-      if status == 200 and strcmp(http_json_string("api_version"), "v1") == 0 do
-        $fw = 1
-        return 0
-      end
-      if ans == 0 do
-        no_verdict()
-        return 0
-      end
-      $l_next = 15
-      return 0
     end
 
     if kind == 1 do
@@ -760,13 +755,8 @@ defplugin SmartLock do
       return 0
     end
 
-    # Unlock. Stock: the timer is read back before it is called open.
-    if kind == 2 or kind == 12 do
+    if kind == 2 do
       if status == 200 do
-        if kind == 12 do
-          $l_next = 16
-          return 0
-        end
         released()
         return 0
       end
@@ -805,6 +795,38 @@ defplugin SmartLock do
     end
 
     return 0 if kind == 4
+
+    # ---- Firmware check (Firmware 0): kind 5, then 15 ----
+    # Firmware check: only a v1 status object means OpenSmartTimer. No answer
+    # (or a 5xx) is no verdict. Anything else is read as a stock timer.
+    if kind == 5 do
+      if status == 200 and strcmp(http_json_string("api_version"), "v1") == 0 do
+        $fw = 1
+        return 0
+      end
+      if ans == 0 do
+        no_verdict()
+        return 0
+      end
+      # Not v1: try the stock read.
+      $l_next = 15
+      return 0
+    end
+
+    # ---- Stock MagBound firmware: kinds 11-19 ----
+    # Unlock: the timer is read back before it is called open.
+    if kind == 12 do
+      if status == 200 do
+        $l_next = 16
+        return 0
+      end
+      if ans == 4 do
+        unlock_refused(status)
+        return 0
+      end
+      retry_release()
+      return 0
+    end
 
     # Stock: the lock mode, read before a time change. "1" is a sealed
     # session and no answer drops the change; any other answer goes ahead.
