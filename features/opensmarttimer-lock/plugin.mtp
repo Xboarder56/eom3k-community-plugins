@@ -1,0 +1,605 @@
+# OpenSmartTimer Lock Plugin for EOM3K
+#
+# Links an Edge-o-Matic 3000 over local Wi-Fi HTTP to a MagBound smart lock
+# timer that runs the OpenSmartTimer firmware, through its JSON /api/v1.
+# (The stock MagBound firmware has its own plugin: MagBound Lock.)
+#
+# Edging game (Edge Goal > 0): press AUTO to start. The lock starts for Lock
+# Time minutes (its fallback: it opens on its own when that runs out, whatever
+# else happens). Every edge counts toward the goal. At the goal:
+# - Unlock After Orgasm on: the plugin runs the motor so you can finish, and
+#   the lock opens right after the orgasm is detected (Max Finish s is only a
+#   safety cap if none is detected).
+# - Unlock After Orgasm off: the lock opens right away.
+# Ending the game early (STOP, switching to manual, AUTO during the finish
+# phase, or turning the plugin off) also opens the lock.
+#
+# Lock time: Time Per Edge adds time on each edge (or removes it with Edges
+# Remove Time on), with the added total capped at Max Added Time. Outside a
+# game, Unlock After Orgasm opens the lock when an orgasm is detected.
+#
+# Safety:
+# - Disabled by default (`enabled = false`).
+# - Added time is capped (max 120 min) per lock session. The total is reset
+#   only when the plugin starts a new session or releases the lock. A time
+#   change whose outcome is unknown (timeout, 5xx) stays counted. The total
+#   lives in plugin memory, so a device restart mid-session starts it over.
+# - An unlock that gets no answer is retried every 5 s for 10 minutes. If the
+#   unlock fails (Wi-Fi down, timer sealed), the timer's own countdown still
+#   opens the lock.
+#
+# Author: Xboarder56
+# License: MIT
+#
+defplugin OpensmarttimerLock do
+  @display_name "OpenSmartTimer Lock"
+  @version      "0.3.0"
+  @sdk_version  "~> 1.1.0"
+  @type         "feature"
+  @description  "Edging game and edge penalties for a MagBound lock timer running OpenSmartTimer, over Wi-Fi"
+  @author       "Xboarder56"
+  @license      "MIT"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
+  @platforms    ["file:../../api/eom3k-2.1.0-rc.4.json"]
+  @permissions  ["net:http", "arousal:read", "motor:write", "ui:notify"]
+
+  config do
+    # Enable Smart Lock
+    bool enabled = false
+
+    # Timer Address
+    string host = "smarttimer.local"
+
+    # Edge Goal (0=off)
+    int game_goal = 0, min: 0, max: 100
+
+    # Lock Time min (0=no)
+    int lock_min = 30, min: 0, max: 240
+
+    # Unlock After Orgasm
+    bool orgasm_unlock = false
+
+    # Max Finish s
+    int finish_max_s = 120, min: 10, max: 600
+
+    # Time Per Edge s
+    int edge_s = 0, min: 0, max: 600
+
+    # Edges Remove Time
+    bool edge_removes = false
+
+    # Max Added Time min
+    int max_added_min = 30, min: 1, max: 120
+
+    # Show Messages
+    bool show_toasts = true
+  end
+
+  globals do
+    # 0 idle, 1 edging, 2 finishing, 3 stopping the motor
+    int game = 0
+    int edges = 0
+    int finish_end_ms = 0
+    int added_ms = 0
+    int pending_delta_ms = 0
+    int pending_release = 0
+    int req_kind = 0
+    int inflight_delta_ms = 0
+    int pending_start = 0
+    int start_retries = 0
+    int stop_at_ms = 0
+    int shown_s = 0
+    int pending_status = 0
+    # Lock time left, from the timer's last reply, and when that reply came
+    int lock_left_ms = 0
+    int lock_left_at = 0
+    # Unlock retries: rel is 0 none, 1 trying, 2 trying and "retrying" shown,
+    # 3 failed or refused (later edges add no time). rel_at: when the unlock
+    # was asked for; rel_try: when the last try failed.
+    int rel = 0
+    int rel_at = 0
+    int rel_try = 0
+    # http_request had too little memory (-3) at this time: wait 1 s.
+    int hold_at = 0
+  end
+
+  # Notes on the runtime:
+  # - Inside `def` functions, assign globals from a local (`x = a + b` then
+  #   `$g = x`). Writing an expression or call result straight into a global
+  #   from a function does not reach the global.
+  # - Arithmetic (+ - * /) returns 32-bit floats, exact only up to 16 777 216,
+  #   and to_string() prints floats with %g: 1800000 becomes "1.8e+06". Wrap
+  #   numbers in round() before to_string() wherever they can reach a million
+  #   (request bodies).
+  # - A call inside a condition runs before the whole condition is tested.
+
+  def toast(string msg) do
+    if config.show_toasts do
+      notify(msg)
+    end
+  end
+
+  # Lock time left in ms, counted down from the timer's last reply.
+  def left_ms() do
+    return $lock_left_ms - (millis() - $lock_left_at)
+  end
+
+  # " · m:ss" lock time left, or "".
+  def lock_left() do
+    int ms
+    int mins
+    int secs
+    string pad
+
+    ms = left_ms()
+    return "" if ms <= 0
+    ms = round((ms - 500) / 1000)
+    mins = round((ms - 29.5) / 60)
+    secs = ms - (mins * 60)
+    pad = ""
+    if secs < 10 do
+      pad = "0"
+    end
+    return concat(" ", to_string(mins), ":", pad, to_string(secs))
+  end
+
+  # Give a time change that was not applied back to the cap.
+  def refund() do
+    int total_ms
+
+    if $inflight_delta_ms > 0 do
+      total_ms = $added_ms - $inflight_delta_ms
+      if total_ms < 0 do
+        total_ms = 0
+      end
+      $added_ms = total_ms
+    end
+    $inflight_delta_ms = 0
+  end
+
+  # An unlock got no answer: try again in 5 s, for 10 minutes from the unlock.
+  # A release is harmless to repeat. A new game ends the retries (rel 0).
+  def retry_release() do
+    int at
+
+    return 0 if $rel == 0
+    at = millis()
+    if at - $rel_at >= 600000 do
+      $rel = 3
+      $pending_release = 0
+      $pending_delta_ms = 0
+      toast("Unlock failed (offline)")
+      return 0
+    end
+    $rel_try = at
+    $pending_release = 1
+    if $rel == 1 do
+      $rel = 2
+      toast("Unlock: retrying")
+    end
+  end
+
+  # A start got no answer: try again while tries are left and the game still
+  # runs. Never after the game ended (a late retry would lock with no game).
+  def retry_start() do
+    int left
+
+    if $start_retries > 0 and $game == 1 do
+      left = $start_retries - 1
+      $start_retries = left
+      $pending_start = 1
+      return 0
+    end
+    $pending_start = 0
+    $start_retries = 0
+    if $game == 1 do
+      toast("Lock failed (offline)")
+    end
+  end
+
+  # The lock started: a new lock session. Its added time is what edges queued
+  # (or sent) since the game started; those changes still go out.
+  def started() do
+    int total_ms
+
+    total_ms = $pending_delta_ms + $inflight_delta_ms
+    if total_ms < 0 do
+      total_ms = 0
+    end
+    $added_ms = total_ms
+    config.lock_min |> to_string() |> concat("Locked (", $_, " min)") |> toast()
+  end
+
+  # The unlock was confirmed.
+  def released() do
+    if $game == 0 do
+      $edges = 0
+    end
+    $added_ms = 0
+    $lock_left_ms = 0
+    $rel = 0
+    toast("Lock released")
+  end
+
+  # The timer answered the unlock with a refusal (409: sealed?): no retry,
+  # and later edges add no time.
+  def unlock_refused(int code) do
+    $rel = 3
+    if code == 409 do
+      toast("Unlock refused (sealed?)")
+      return 0
+    end
+    toast("Unlock refused")
+  end
+
+  # Send one request to the timer. kind says what it is, and which reply
+  # handler gets the http_response: 1 adjust, 2 release, 3 start, 4 status.
+  # Returns the request ID (> 0) or the http_request error. No operation_id
+  # is sent: time changes are never retried, a retried start gets 409
+  # timer_active (handled), and a release is harmless to repeat.
+  def send(int kind) do
+    string method
+    string path
+    string body
+    int rc
+    int at
+
+    method = "POST"
+    body = ""
+    path = "/api/v1/status"
+    if kind == 1 do
+      path = "/api/v1/timer/adjust"
+      body = concat("{\"delta_ms\":", to_string(round($pending_delta_ms)), "}")
+    end
+    if kind == 2 do
+      path = "/api/v1/timer/release"
+      body = "{}"
+    end
+    if kind == 3 do
+      path = "/api/v1/timer/start"
+      body = concat("{\"duration_ms\":", to_string(round(config.lock_min * 60000)), "}")
+    end
+    if kind == 4 do
+      method = "GET"
+    end
+    http_set_header("X-OST-Client", "EOM opensmarttimer-lock")
+    rc = http_request(method, concat("http://", config.host, path), body)
+    if rc > 0 do
+      $req_kind = kind
+      concat("ost-lock: ", method, " ", path) |> log()
+    end
+    if rc == -3 do
+      at = millis()
+      $hold_at = at
+    end
+    return rc
+  end
+
+  # Queue an unlock. Pending lock-time changes, starts and status reads are
+  # dropped. The first try goes out at once.
+  def unlock() do
+    int at
+
+    return 0 if $pending_release == 1
+
+    $pending_delta_ms = 0
+    $pending_start = 0
+    $start_retries = 0
+    $pending_status = 0
+    $pending_release = 1
+    $rel = 1
+    at = millis()
+    $rel_at = at
+    at = at - 5000
+    $rel_try = at
+  end
+
+  # End the game and open the lock (goal without Unlock After Orgasm, STOP or
+  # manual mode, AUTO during the finish phase, the plugin turned off, or an
+  # orgasm before the goal).
+  def end_game(string msg, string note) do
+    $game = 0
+    log(note)
+    toast(msg)
+    unlock()
+  end
+
+  # Stop the motor; tick hands it back to the device 300 ms after at_ms.
+  def stop_finish(int at_ms, string msg, string note) do
+    int stop_ms
+
+    $game = 3
+    stop_ms = at_ms + 300
+    $stop_at_ms = stop_ms
+    set_motor_speed(0)
+    toast(msg)
+    log(note)
+  end
+
+  # Apply Time Per Edge for one edge. Returns the text for the edge message.
+  def edge_time() do
+    int delta_ms
+    int room_ms
+    int total_ms
+
+    delta_ms = config.edge_s * 1000
+    return "" if delta_ms == 0
+
+    if config.edge_removes do
+      total_ms = $pending_delta_ms - delta_ms
+      $pending_delta_ms = total_ms
+      return config.edge_s |> to_string() |> concat(" -", $_, "s")
+    end
+
+    room_ms = (config.max_added_min * 60000) - $added_ms
+    return " (time cap)" if room_ms <= 0
+    if delta_ms > room_ms do
+      delta_ms = room_ms
+    end
+    total_ms = $added_ms + delta_ms
+    $added_ms = total_ms
+    total_ms = $pending_delta_ms + delta_ms
+    $pending_delta_ms = total_ms
+    return round(delta_ms / 1000) |> to_string() |> concat(" +", $_, "s")
+  end
+
+  # At the goal: with Unlock After Orgasm, run the motor so you can finish
+  # (the lock opens when the orgasm is detected, or after Max Finish s);
+  # otherwise open the lock right away.
+  def goal_reached() do
+    int secs
+    int end_ms
+
+    if config.orgasm_unlock do
+      secs = config.finish_max_s
+      $game = 2
+      end_ms = millis() + (secs * 1000)
+      $finish_end_ms = end_ms
+      request_motor_control()
+      set_motor_speed(255)
+      $shown_s = secs
+      toast("Goal! Finish now")
+      log("ost-lock: goal, finishing")
+      return 0
+    end
+
+    end_game("Goal! Unlocking", "ost-lock: goal, unlocking")
+  end
+
+  on :mode_set with mode do
+    return 0 unless config.enabled
+
+    # Pressing AUTO starts the game.
+    if mode == 1 and $game == 0 and config.game_goal > 0 do
+      $game = 1
+      $edges = 0
+      # A new game ends the last game's unlock retries, and drops a time
+      # change still queued from before it (it stays counted).
+      $pending_release = 0
+      $rel = 0
+      $pending_delta_ms = 0
+      if config.lock_min > 0 do
+        $pending_start = 1
+        $start_retries = 2
+      else
+        $pending_status = 1
+      end
+      log("ost-lock: game started")
+      config.game_goal |> to_string() |> concat("Edge game: 0/", $_) |> toast()
+      return 0
+    end
+
+    # AUTO during the finish phase counts as STOP: the device has taken the
+    # motor back already. (Mode 2 is a plugin taking the motor, which this
+    # plugin itself does at the goal.)
+    if mode == 1 and $game == 2 do
+      mode = 0
+    end
+    # Manual mode while the game runs (STOP or MANUAL) ends it and unlocks.
+    if mode == 0 and $game > 0 and $game < 3 do
+      end_game("Game over: unlocking", "ost-lock: game stopped early")
+    end
+  end
+
+  on :orgasm_denial with level do
+    string text
+
+    return 0 unless config.enabled
+    # An unlock is waiting, being retried, failed or was refused: no more
+    # lock time.
+    return 0 if $rel > 0
+    return 0 if $game > 1
+
+    if $game == 1 do
+      $edges = $edges + 1
+      if $edges >= config.game_goal do
+        goal_reached()
+        return 0
+      end
+      text = concat("Edge ", to_string($edges), "/", to_string(config.game_goal))
+    else
+      # No game running: only lock time per edge.
+      return 0 if config.edge_s == 0
+      text = "Lock"
+    end
+    concat(text, edge_time(), lock_left()) |> toast()
+  end
+
+  # A detected orgasm opens the lock (Unlock After Orgasm). In the finish phase
+  # it also stops the motor first; before the goal it ends the game.
+  on :orgasm_start do
+    return 0 unless config.enabled and config.orgasm_unlock
+    return 0 if $game == 3
+
+    if $game == 2 do
+      stop_finish(millis(), "Orgasm: unlocking", "ost-lock: orgasm, finish over")
+      return 0
+    end
+
+    end_game("Orgasm: unlocking", "ost-lock: orgasm, unlocking")
+  end
+
+  on :tick with now do
+    int kind
+    int left_s
+
+    # Turned off: a running game ends (the motor is handed back and the lock
+    # opened), then only the unlock and the motor hand-back go on. Time
+    # changes still queued are dropped and given back to the cap.
+    if config.enabled == false do
+      if $game == 2 do
+        stop_finish(now, "Smart Lock off: unlocking", "ost-lock: disabled")
+      end
+      if $game == 1 do
+        end_game("Smart Lock off: unlocking", "ost-lock: disabled")
+      end
+      if $game == 0 and $pending_release == 0 do
+        if $req_kind == 0 do
+          $inflight_delta_ms = $pending_delta_ms
+          $pending_delta_ms = 0
+          $pending_status = 0
+          refund()
+        end
+        return 0
+      end
+    end
+
+    # Finish time is over: stop the motor, and hand it back 300 ms later.
+    # Releasing control keeps whatever speed the motor has, the motor only
+    # updates every 20-100 ms, and get_motor_speed() reports the requested
+    # speed rather than the motor's, so wait a fixed time.
+    if $game == 2 and now >= $finish_end_ms do
+      stop_finish(now, "Time's up", "ost-lock: finish over")
+      return 0
+    end
+
+    if $game == 2 do
+      left_s = round(($finish_end_ms - now + 499) / 1000)
+      if left_s < $shown_s do
+        # Count down at 30 s, 10 s, then every second from 5 s.
+        if left_s == 30 or left_s == 10 or left_s <= 5 do
+          $shown_s = left_s
+          left_s |> to_string() |> concat("Finish: ", $_, "s") |> toast()
+        end
+      end
+      return 0
+    end
+
+    if $game == 3 do
+      return 0 if now < $stop_at_ms
+      $game = 0
+      unlock()
+      release_motor_control()
+      log("ost-lock: motor handed back")
+      return 0
+    end
+
+    return 0 if $req_kind != 0
+    return 0 if http_busy() != 0
+    return 0 if now - $hold_at < 1000
+
+    # Unlock first, then start, time change, status.
+    kind = 0
+    if $pending_status == 1 do
+      kind = 4
+    end
+    if $pending_delta_ms != 0 do
+      kind = 1
+    end
+    if $pending_start == 1 do
+      kind = 3
+    end
+    if $pending_release == 1 do
+      # A retry waits 5 s after the last failed try.
+      return 0 if now - $rel_try < 5000
+      kind = 2
+    end
+    return 0 if kind == 0
+
+    return 0 if send(kind) <= 0
+    if kind == 1 do
+      $inflight_delta_ms = $pending_delta_ms
+      $pending_delta_ms = 0
+    end
+    if kind == 2 do
+      $pending_release = 0
+    end
+    if kind == 3 do
+      $pending_start = 0
+    end
+    if kind == 4 do
+      $pending_status = 0
+    end
+  end
+
+  on :http_response with status do
+    int kind
+    string code
+
+    kind = $req_kind
+    $req_kind = 0
+    concat("ost-lock: reply ", to_string(kind), " status ", to_string(status)) |> log()
+
+    # Every /api/v1 reply carries the time left.
+    if status == 200 do
+      $lock_left_ms = http_json_int("remaining_ms")
+      $lock_left_at = millis()
+    end
+
+    # 4xx: the timer refused the request. Log its error code.
+    if status >= 400 and status < 500 do
+      code = http_json_string("code")
+      concat("ost-lock: refused ", to_string(kind), ": ", code) |> log()
+    end
+
+    if kind == 1 do
+      if status == 200 do
+        $pending_status = 0
+      end
+      # Give added time back to the cap only when the timer refused it
+      # (HTTP 4xx). A timeout, a connection error or a 5xx may have been
+      # applied anyway, so it stays counted: the cap must never be bypassed.
+      if status >= 400 and status < 500 do
+        refund()
+      end
+      $inflight_delta_ms = 0
+      return 0
+    end
+
+    if kind == 2 do
+      if status == 200 do
+        released()
+        return 0
+      end
+      if status >= 400 and status < 500 do
+        unlock_refused(status)
+        return 0
+      end
+      retry_release()
+      return 0
+    end
+
+    if kind == 3 do
+      if status == 200 do
+        started()
+        return 0
+      end
+      # 409: already running (timer_active), or the emergency input is held.
+      # Any other 4xx is a refusal (invalid_duration, host_rejected...).
+      if status >= 400 and status < 500 do
+        if strcmp(code, "emergency_input_active") == 0 do
+          toast("Lock refused (emergency)")
+          return 0
+        end
+        if status == 409 do
+          $pending_status = 1
+          toast("Lock already active?")
+          return 0
+        end
+        toast("Lock refused")
+        return 0
+      end
+      retry_start()
+    end
+  end
+end
