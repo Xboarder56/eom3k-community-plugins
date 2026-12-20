@@ -1,8 +1,11 @@
-# Tests for the MagBound / OpenSmartTimer Smart Lock feature plugin
+# Tests for the MagBound Smart Lock feature plugin: the edging game, lock time
+# per edge and the /api/v1 (OpenSmartTimer) requests. Every test pins the
+# Firmware setting to 1 (OpenSmartTimer), so no firmware check is sent.
 
 deftest for SmartLock do
   mock http_busy = () -> 0
   mock http_request = (string method, string url, string body) -> 1
+  mock http_set_header = (string name, string value) -> 0
   mock http_json_string = (string path) -> ""
   mock http_json_int = (string path) -> 600000
   mock notify = (string text) -> 0
@@ -27,6 +30,7 @@ deftest for SmartLock do
     test "no game when the edge goal is 0" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 0
       end
 
@@ -40,6 +44,7 @@ deftest for SmartLock do
     test "pressing AUTO starts the game" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
         int lock_min = 0
       end
@@ -52,6 +57,7 @@ deftest for SmartLock do
     test "edges count toward the goal without touching the lock" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 3
         int lock_min = 0
       end
@@ -70,6 +76,7 @@ deftest for SmartLock do
     test "Unlock After Orgasm: motor at full until Max Finish s, then stop, hand back, unlock" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 2
         int lock_min = 0
@@ -119,6 +126,7 @@ deftest for SmartLock do
     test "Unlock After Orgasm off: the goal unlocks right away" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 1
         int lock_min = 0
@@ -137,6 +145,7 @@ deftest for SmartLock do
     test "stopping early (manual mode) ends the game and unlocks" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 5
         int lock_min = 0
@@ -154,6 +163,7 @@ deftest for SmartLock do
     test "STOP during the finish phase also unlocks" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 1
         int lock_min = 0
         bool orgasm_unlock = true
@@ -173,6 +183,7 @@ deftest for SmartLock do
     test "adds time per edge during the game, capped at max added time" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 10
         int lock_min = 0
@@ -199,6 +210,7 @@ deftest for SmartLock do
     test "without a game, edges remove time when Edges Remove Time is on" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 0
         int edge_s = 30
@@ -214,6 +226,7 @@ deftest for SmartLock do
     test "a rejected adjust gives the added time back to the cap" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 0
         int edge_s = 60
       end
@@ -227,6 +240,7 @@ deftest for SmartLock do
     test "an adjust that timed out stays counted against the cap" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 0
         int edge_s = 60
       end
@@ -240,6 +254,7 @@ deftest for SmartLock do
     test "the cap holds over many edges, timeouts and new games" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 100
         int lock_min = 0
         int edge_s = 600
@@ -272,6 +287,7 @@ deftest for SmartLock do
     test "a new lock session starts the added time from zero" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
         int edge_s = 60
       end
@@ -288,6 +304,7 @@ deftest for SmartLock do
     test "a detected orgasm unlocks when Unlock On Orgasm is on" do
       config do
         bool enabled = true
+        int api = 1
         bool orgasm_unlock = true
       end
 
@@ -298,6 +315,7 @@ deftest for SmartLock do
     test "an orgasm in the finish phase stops the motor, then unlocks" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         bool orgasm_unlock = true
         int game_goal = 1
@@ -326,6 +344,7 @@ deftest for SmartLock do
     test "an orgasm before the goal ends the game and unlocks" do
       config do
         bool enabled = true
+        int api = 1
         bool orgasm_unlock = true
         int game_goal = 5
         int lock_min = 0
@@ -339,27 +358,42 @@ deftest for SmartLock do
       expect request_motor_control not called
     end
 
-    test "release retries twice, then reports offline" do
+    test "an unlock with no answer is retried every 5 s for 10 minutes, then reported offline" do
       config do
         bool enabled = true
+        int api = 1
         bool orgasm_unlock = true
       end
 
       emit :orgasm_start
       emit :tick with 1100
       emit :http_response with -1
+      expect notify called with "Unlock: retrying"
       assert $pending_release == 1
-      emit :tick with 1200
-      emit :http_response with -1
-      emit :tick with 1300
+      # The next try waits 5 s after the failed one.
+      emit :tick with 5900
+      expect http_request called == 1 times
+      emit :tick with 6000
+      expect http_request called == 2 times
+      # Still inside the 10 minutes: tried again.
+      mock millis = () -> 600999
+      emit :http_response with -2
+      assert $pending_release == 1
+      emit :tick with 606000
+      expect http_request called == 3 times
+      # Past the 10 minutes: given up.
+      mock millis = () -> 601000
       emit :http_response with -1
       expect notify called with "Unlock failed (offline)"
       assert $pending_release == 0
+      emit :tick with 700000
+      expect http_request called == 3 times
     end
 
     test "a sealed timer refuses the release" do
       config do
         bool enabled = true
+        int api = 1
         bool orgasm_unlock = true
       end
 
@@ -375,6 +409,7 @@ deftest for SmartLock do
     test "starting the game starts the lock for Lock Time" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 5
         int lock_min = 30
@@ -391,6 +426,7 @@ deftest for SmartLock do
     test "an already running timer is kept and the game goes on" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
       end
 
@@ -405,6 +441,7 @@ deftest for SmartLock do
     test "start retries twice when the timer is offline" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
       end
 
@@ -423,6 +460,7 @@ deftest for SmartLock do
     test "quitting before the start is sent cancels it and releases instead" do
       config do
         bool enabled = true
+        int api = 1
         string host = "timer.local"
         int game_goal = 5
       end
@@ -437,6 +475,7 @@ deftest for SmartLock do
     test "Lock Time 0 leaves the timer alone" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
         int lock_min = 0
       end
@@ -450,6 +489,7 @@ deftest for SmartLock do
     test "edge messages show the lock time left" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 5
         int lock_min = 0
       end
@@ -465,6 +505,7 @@ deftest for SmartLock do
     test "the finish phase counts down" do
       config do
         bool enabled = true
+        int api = 1
         int game_goal = 1
         int lock_min = 0
         bool orgasm_unlock = true
@@ -479,6 +520,322 @@ deftest for SmartLock do
       expect notify called with "Finish: 10s"
       emit :tick with 37000
       expect notify called with "Finish: 4s"
+    end
+  end
+
+  describe "unlock retries, refusals and early ends" do
+    test "a start that fails after STOP is not retried (no lock without a game)" do
+      config do
+        bool enabled = true
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
+      # STOP while the start is in flight, then the start times out.
+      emit :mode_set with 0
+      emit :http_response with -2
+      assert $pending_start == 0
+      expect notify not called with "Lock failed (offline)"
+      emit :tick with 1200
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      emit :tick with 1300
+      emit :tick with 1400
+      expect http_request called == 2 times
+    end
+
+    test "the unlock retries stop when the timer answers" do
+      config do
+        bool enabled = true
+        int api = 1
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      emit :tick with 1100
+      emit :http_response with -1
+      emit :tick with 6000
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      assert $rel == 0
+      emit :tick with 20000
+      expect http_request called == 2 times
+    end
+
+    test "the unlock retries stop on a refusal" do
+      config do
+        bool enabled = true
+        int api = 1
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      emit :tick with 1100
+      emit :http_response with -1
+      emit :tick with 6000
+      emit :http_response with 409
+      expect notify called with "Unlock refused (sealed?)"
+      emit :tick with 20000
+      expect http_request called == 2 times
+    end
+
+    test "a new game ends the last game's unlock retries" do
+      config do
+        bool enabled = true
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 5
+        int lock_min = 0
+      end
+
+      emit :mode_set with 1
+      emit :mode_set with 0
+      emit :tick with 1100
+      emit :http_response with -1
+      assert $pending_release == 1
+      emit :mode_set with 1
+      assert $pending_release == 0
+      assert $rel == 0
+      emit :tick with 1200
+      expect http_request called with "GET", "http://timer.local/api/v1/status", ""
+      emit :http_response with -1
+      emit :tick with 9000
+      expect http_request called == 2 times
+    end
+
+    test "after a failed unlock, later edges add no lock time" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 1
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      # No answer, and also none after the edge below: edges while the unlock
+      # is retried add nothing either.
+      emit :orgasm_denial with 400
+      assert $pending_delta_ms == 0
+      mock millis = () -> 700000
+      emit :http_response with -1
+      expect notify called with "Unlock failed (offline)"
+      emit :orgasm_denial with 400
+      emit :tick with 800000
+      assert $added_ms == 0
+      assert $pending_delta_ms == 0
+      expect http_request called == 2 times
+    end
+
+    test "turned off during the finish phase: the motor stops, is handed back, and the lock opens" do
+      config do
+        bool enabled = true
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 600
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      assert $game == 2
+
+      config do
+        bool enabled = false
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 600
+      end
+
+      emit :tick with 2000
+      assert $game == 3
+      expect set_motor_speed called with 0
+      expect notify called with "Smart Lock off: unlocking"
+      emit :tick with 2300
+      assert $game == 0
+      expect release_motor_control called
+      emit :tick with 2400
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+      emit :http_response with 200
+      emit :tick with 2500
+      expect http_request called == 1 times
+    end
+
+    test "turned off during the game: the game ends and the lock opens" do
+      config do
+        bool enabled = true
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+
+      config do
+        bool enabled = false
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :tick with 2000
+      assert $game == 0
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+      expect http_request not called with "POST", "http://timer.local/api/v1/timer/adjust", "{\"delta_ms\":60000}"
+      emit :http_response with 200
+      emit :tick with 2100
+      expect http_request called == 1 times
+    end
+
+    test "turned off with no game: nothing is sent" do
+      config do
+        bool enabled = false
+        int api = 1
+        int game_goal = 0
+        int edge_s = 60
+      end
+
+      $pending_delta_ms = 60000
+      emit :tick with 2000
+      expect http_request not called
+    end
+
+    test "AUTO during the finish phase ends it and unlocks, without touching the motor" do
+      config do
+        bool enabled = true
+        int api = 1
+        string host = "timer.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      assert $game == 2
+      # The goal's own request_motor_control reports mode 2: no effect.
+      emit :mode_set with 2
+      assert $game == 2
+      emit :mode_set with 1
+      assert $game == 0
+      assert $pending_release == 1
+      expect notify called with "Game over: unlocking"
+      emit :tick with 2000
+      expect http_request called with "POST", "http://timer.local/api/v1/timer/release", "{}"
+      expect set_motor_speed called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "a 4xx on start is a refusal, not retried" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 400
+      expect notify called with "Lock refused"
+      expect notify not called with "Lock failed (offline)"
+      assert $pending_start == 0
+      emit :tick with 1200
+      expect http_request called == 1 times
+    end
+
+    test "a held emergency input has its own message" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 5
+      end
+      mock http_json_string = (string path) -> "emergency_input_active"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 409
+      expect notify called with "Lock refused (emergency)"
+      expect notify not called with "Lock already active?"
+      assert $pending_start == 0
+    end
+
+    test "a 4xx other than 409 on release is a refusal, not retried" do
+      config do
+        bool enabled = true
+        int api = 1
+        bool orgasm_unlock = true
+      end
+
+      emit :orgasm_start
+      emit :tick with 1100
+      emit :http_response with 403
+      expect notify called with "Unlock refused"
+      expect notify not called with "Unlock refused (sealed?)"
+      assert $pending_release == 0
+      emit :tick with 20000
+      expect http_request called == 1 times
+    end
+
+    test "a 5xx on an adjust stays counted against the cap" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 0
+        int edge_s = 60
+      end
+
+      emit :orgasm_denial with 300
+      emit :tick with 1100
+      emit :http_response with 503
+      assert $added_ms == 60000
+    end
+
+    test "/api/v1 requests name the client" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_set_header called with "X-OST-Client", "EOM smart-lock"
+    end
+
+    test "too little memory for a request: wait 1 s before the next try" do
+      config do
+        bool enabled = true
+        int api = 1
+        int game_goal = 5
+      end
+      mock http_request = (string method, string url, string body) -> -3
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :tick with 1500
+      emit :tick with 1999
+      expect http_request called == 1 times
+      emit :tick with 2000
+      expect http_request called == 2 times
     end
   end
 end

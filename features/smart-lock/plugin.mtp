@@ -1,7 +1,9 @@
-# MagBound / OpenSmartTimer Smart Lock Plugin for EOM3K
+# MagBound Smart Lock Plugin for EOM3K
 #
-# Links an Edge-o-Matic 3000 over local Wi-Fi HTTP to an OpenSmartTimer
-# (/api/v1/timer/adjust and /api/v1/timer/release) MagBound smart lock.
+# Links an Edge-o-Matic 3000 over local Wi-Fi HTTP to a MagBound smart lock
+# timer: OpenSmartTimer firmware (/api/v1) or the stock vendor firmware (its
+# plain-text GET routes). The Firmware setting picks one, or asks the timer
+# once per session (0 = auto).
 #
 # Edging game (Edge Goal > 0): press AUTO to start. The lock starts for Lock
 # Time minutes (its fallback: it opens on its own when that runs out, whatever
@@ -10,7 +12,8 @@
 #   the lock opens right after the orgasm is detected (Max Finish s is only a
 #   safety cap if none is detected).
 # - Unlock After Orgasm off: the lock opens right away.
-# Ending the game early (STOP, or switching to manual) also opens the lock.
+# Ending the game early (STOP, switching to manual, AUTO during the finish
+# phase, or turning the plugin off) also opens the lock.
 #
 # Lock time: Time Per Edge adds time on each edge (or removes it with Edges
 # Remove Time on), with the added total capped at Max Added Time. Outside a
@@ -20,20 +23,24 @@
 # - Disabled by default (`enabled = false`).
 # - Added time is capped (max 120 min) per lock session. The total is reset
 #   only when the plugin starts a new session or releases the lock. A time
-#   change whose outcome is unknown (timeout) stays counted. The total lives in
-#   plugin memory, so a device restart mid-session starts it over.
-# - If an unlock request fails (Wi-Fi down, timer sealed), the timer's own
-#   countdown still opens the lock.
+#   change whose outcome is unknown (timeout, 5xx) stays counted. The total
+#   lives in plugin memory, so a device restart mid-session starts it over.
+# - An unlock that gets no answer is retried every 5 s for 10 minutes. If the
+#   unlock fails (Wi-Fi down, timer sealed), the timer's own countdown still
+#   opens the lock.
+# - Stock firmware: a "set" on an open timer starts a new lock, so a start is
+#   set only while the game runs and no unlock waits, a time change stops as
+#   soon as an unlock waits, and a timer with under 3 s left takes no time.
 #
 # Author: Xboarder56
 # License: MIT
 #
 defplugin SmartLock do
   @display_name "MagBound Smart Lock"
-  @version      "0.2.0"
+  @version      "0.3.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
-  @description  "Edging game and edge penalties for an OpenSmartTimer / MagBound lock over Wi-Fi"
+  @description  "Edging game and edge penalties for a MagBound lock timer (OpenSmartTimer or stock firmware) over Wi-Fi"
   @author       "Xboarder56"
   @license      "MIT"
   @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
@@ -46,6 +53,9 @@ defplugin SmartLock do
 
     # Timer Address
     string host = "smarttimer.local"
+
+    # Firmware (0=auto)
+    int api = 0, min: 0, max: 2
 
     # Edge Goal (0=off)
     int game_goal = 0, min: 0, max: 100
@@ -80,7 +90,6 @@ defplugin SmartLock do
     int added_ms = 0
     int pending_delta_ms = 0
     int pending_release = 0
-    int release_retries = 0
     int req_kind = 0
     int inflight_delta_ms = 0
     int pending_start = 0
@@ -91,15 +100,38 @@ defplugin SmartLock do
     # Lock time left, from the timer's last reply, and when that reply came
     int lock_left_ms = 0
     int lock_left_at = 0
+    # Unlock retries: rel is 0 none, 1 trying, 2 trying and "retrying" shown,
+    # 3 failed for good (later edges add no time). rel_at: when the unlock was
+    # asked for; rel_try: when the last try failed.
+    int rel = 0
+    int rel_at = 0
+    int rel_try = 0
+    # http_request had too little memory (-3) at this time: wait 1 s.
+    int hold_at = 0
+    # Which API the timer speaks: 0 not asked yet, 1 OpenSmartTimer /api/v1,
+    # 2 the stock routes. Decided once per session and kept while a request
+    # is pending: a lost reply is not proof that nothing was applied, so an
+    # intent is never sent again through the other API.
+    int fw = 0
+    # Stock routes: l_next is the next request of a chain (a req_kind, see
+    # send()), l_set_s the seconds for a set, l_rem_s the seconds left in the
+    # last timer reading, l_started 1 after a start set whose reply was lost.
+    int l_next = 0
+    int l_set_s = 0
+    int l_rem_s = 0
+    int l_started = 0
   end
 
   # Notes on the runtime:
   # - Inside `def` functions, assign globals from a local (`x = a + b` then
-  #   `$g = x`). Writing an expression result straight into a global from a
-  #   function does not reach the global.
-  # - Arithmetic (+ - * /) returns 32-bit floats, and to_string() prints floats
-  #   with %g: 1800000 becomes "1.8e+06". Wrap numbers in round() before
-  #   to_string() wherever they can reach a million (request bodies).
+  #   `$g = x`). Writing an expression or call result straight into a global
+  #   from a function does not reach the global.
+  # - Arithmetic (+ - * /) returns 32-bit floats, exact only up to 16 777 216,
+  #   and to_string() prints floats with %g: 1800000 becomes "1.8e+06". Wrap
+  #   numbers in round() before to_string() wherever they can reach a million
+  #   (request bodies). Stock times are kept in whole seconds (24 h is
+  #   86 400 000 ms).
+  # - A call inside a condition runs before the whole condition is tested.
 
   def toast(string msg) do
     if config.show_toasts do
@@ -132,48 +164,286 @@ defplugin SmartLock do
     return concat(" ", to_string(mins), ":", pad, to_string(secs))
   end
 
-  # Remember the lock time left from a 200 timer reply.
-  def note_lock_left() do
-    int left_ms
+  # Remember the lock time left from a timer reply.
+  def note_left(int left_ms) do
     int at_ms
 
-    left_ms = http_json_int("remaining_ms")
     at_ms = millis()
     $lock_left_ms = left_ms
     $lock_left_at = at_ms
   end
 
-  # Send one request to the timer. kind says which reply handler gets the
-  # http_response: 1 adjust, 2 release, 3 start, 4 status. Returns the request
-  # ID (> 0) or the http_request error. No operation_id is sent: adjustments
-  # are never retried, a retried start gets 409 timer_active (handled), and a
-  # release is harmless to repeat.
-  def send(int kind, string method, string path, string body) do
+  # Stock: read the "/getTimer" reply being delivered,
+  # "<remaining_ms>;<open|closed|...>[;<paused 0|1>]" (lower case, spaces
+  # ignored). Returns 0 not a timer
+  # reply, 1 open, 2 closed and running, 3 closed and paused, and leaves the
+  # whole seconds left in $l_rem_s (0 when open). The last three digits are
+  # dropped while reading, so no number passes 2^24.
+  def timer_state() do
+    string body
+    int n
+    int i
+    int c
+    int f
+    int secs
+    int a
+    int b
+    int d
+    int digits
+    int st
+    int paused
+
+    # A page or a long error text is not a timer reply: do not even fetch it.
+    n = http_response_length()
+    return 0 if n < 3 or n > 64
+    body = http_response_body()
+    n = strlen(body)
+    # Locals start at 0 on every call.
+    while i < n do
+      c = charat(body, i)
+      i += 1
+      if c == 59 do
+        f += 1
+        return 0 if f > 2 or digits == 0
+      else
+        if c > 32 do
+          if f == 0 do
+            # At most 9 digits; secs trails the number by three digits.
+            return 0 if c < 48 or c > 57 or digits > 8
+            secs = (secs * 10) + a
+            a = b
+            b = d
+            d = c - 48
+            digits += 1
+          end
+          if f == 1 and st == 0 do
+            # open, unlocked / closed, locked / paused
+            st = 9
+            if c == 111 or c == 117 do
+              st = 1
+            end
+            if c == 99 or c == 108 do
+              st = 2
+            end
+            if c == 112 do
+              st = 3
+            end
+            return 0 if st == 9
+          end
+          if f == 2 do
+            return 0 if c < 48 or c > 49
+            paused = c - 48
+          end
+        end
+      end
+    end
+    return 0 if st == 0
+    if paused == 1 do
+      return 0 if st == 1
+      st = 3
+    end
+    if st == 1 do
+      secs = 0
+    end
+    $l_rem_s = secs
+    return st
+  end
+
+  # Stock: first character code of a short text reply ("closed", "0", "1"),
+  # 0 if the reply is empty or long (a page).
+  def reply_char() do
+    int n
+
+    n = http_response_length()
+    return 0 if n < 1 or n > 64
+    return charat(http_response_body(), 0)
+  end
+
+  # Give a time change that was not applied back to the cap.
+  def refund() do
+    int total_ms
+
+    if $inflight_delta_ms > 0 do
+      total_ms = $added_ms - $inflight_delta_ms
+      if total_ms < 0 do
+        total_ms = 0
+      end
+      $added_ms = total_ms
+    end
+    $inflight_delta_ms = 0
+  end
+
+  # An unlock got no answer: try again in 5 s, for 10 minutes from the unlock.
+  # A release is harmless to repeat. A new game ends the retries (rel 0).
+  def retry_release() do
+    int at
+
+    return 0 if $rel == 0
+    at = millis()
+    if at - $rel_at >= 600000 do
+      $rel = 3
+      $pending_release = 0
+      $pending_delta_ms = 0
+      toast("Unlock failed (offline)")
+      return 0
+    end
+    $rel_try = at
+    $pending_release = 1
+    if $rel == 1 do
+      $rel = 2
+      toast("Unlock: retrying")
+    end
+  end
+
+  # A start got no answer: try again while tries are left and the game still
+  # runs. Never after the game ended (a late retry would lock with no game).
+  def retry_start() do
+    int left
+
+    if $start_retries > 0 and $game == 1 do
+      left = $start_retries - 1
+      $start_retries = left
+      $pending_start = 1
+      return 0
+    end
+    $pending_start = 0
+    $start_retries = 0
+    if $game == 1 do
+      toast("Lock failed (offline)")
+    end
+  end
+
+  # The firmware check got no answer, so nothing was sent: the unlock or the
+  # start uses a retry, a time change goes back to the cap, a status read is
+  # dropped.
+  def no_verdict() do
+    if $pending_release == 1 do
+      retry_release()
+      return 0
+    end
+    if $pending_start == 1 do
+      retry_start()
+      return 0
+    end
+    $inflight_delta_ms = $pending_delta_ms
+    $pending_delta_ms = 0
+    refund()
+    $pending_status = 0
+  end
+
+  # The lock started (a new lock session: its added time starts from zero).
+  def started() do
+    $added_ms = 0
+    $l_started = 0
+    config.lock_min |> to_string() |> concat("Locked (", $_, " min)") |> toast()
+  end
+
+  # The unlock was confirmed.
+  def released() do
+    if $game == 0 do
+      $edges = 0
+    end
+    $added_ms = 0
+    $lock_left_ms = 0
+    $rel = 0
+    toast("Lock released")
+  end
+
+  # The timer answered the unlock with a refusal (409: sealed?): no retry.
+  def unlock_refused(int code) do
+    $rel = 0
+    if code == 409 do
+      toast("Unlock refused (sealed?)")
+      return 0
+    end
+    toast("Unlock refused")
+  end
+
+  # Send one request to the timer. kind says what it is, and which reply
+  # handler gets the http_response:
+  # - /api/v1: 1 adjust, 2 release, 3 start, 4 status, 5 firmware check.
+  # - Stock: 11 to 16 read /getTimer, for 11 a time change, 13 a start, 14 the
+  #   status, 15 the firmware check, 16 a release confirm; 12 release,
+  #   17 lock mode, 18 set for a start, 19 set for a time change.
+  # Returns the request ID (> 0) or the http_request error. No operation_id
+  # is sent: time changes are never retried, a retried start gets 409
+  # timer_active (handled) or is read back first (stock), and a release is
+  # harmless to repeat.
+  def send(int kind) do
+    string method
+    string path
+    string body
     string url
     int rc
+    int at
 
+    method = "GET"
+    path = "/getTimer"
+    body = ""
+    if kind < 6 do
+      http_set_header("X-OST-Client", "EOM smart-lock")
+      path = "/api/v1/status"
+    end
+    if kind < 4 do
+      method = "POST"
+    end
+    if kind == 1 do
+      path = "/api/v1/timer/adjust"
+      body = concat("{\"delta_ms\":", to_string(round($pending_delta_ms)), "}")
+    end
+    if kind == 2 do
+      path = "/api/v1/timer/release"
+      body = "{}"
+    end
+    if kind == 3 do
+      path = "/api/v1/timer/start"
+      body = concat("{\"duration_ms\":", to_string(round(config.lock_min * 60000)), "}")
+    end
+    if kind == 12 do
+      path = "/setMagnetLock?t_state=0"
+    end
+    if kind == 17 do
+      path = "/getLockMode"
+    end
+    if kind > 17 do
+      path = concat("/setMagnetLock?t_state=1&i_state=", to_string(round($l_set_s)), "000")
+    end
     url = concat("http://", config.host, path)
     rc = http_request(method, url, body)
     if rc > 0 do
       $req_kind = kind
       concat("smart-lock: ", method, " ", path) |> log()
     end
+    if rc == -3 do
+      at = millis()
+      $hold_at = at
+    end
     return rc
   end
 
-  # Queue an unlock. Pending lock-time changes, starts and status reads are dropped.
+  # Queue an unlock. Pending lock-time changes, starts and status reads are
+  # dropped. The first try goes out at once.
   def unlock() do
+    int at
+
     return 0 if $pending_release == 1
 
     $pending_delta_ms = 0
     $pending_start = 0
+    $start_retries = 0
     $pending_status = 0
+    $l_next = 0
     $pending_release = 1
-    $release_retries = 2
+    $rel = 1
+    at = millis()
+    $rel_at = at
+    at = at - 5000
+    $rel_try = at
   end
 
   # End the game and open the lock (goal without Unlock After Orgasm, STOP or
-  # manual mode, or an orgasm before the goal).
+  # manual mode, AUTO during the finish phase, the plugin turned off, or an
+  # orgasm before the goal).
   def end_game(string msg, string note) do
     $game = 0
     log(note)
@@ -193,9 +463,13 @@ defplugin SmartLock do
     log(note)
   end
 
-  # Log a timer refusal with the reply's error code.
+  # Log a timer refusal with the reply's error code, and return the code.
   def log_code(string prefix) do
-    http_json_string("code") |> concat(prefix, $_) |> log()
+    string code
+
+    code = http_json_string("code")
+    concat(prefix, code) |> log()
+    return code
   end
 
   # Apply Time Per Edge for one edge. Returns the text for the edge message.
@@ -255,6 +529,15 @@ defplugin SmartLock do
     if mode == 1 and $game == 0 and config.game_goal > 0 do
       $game = 1
       $edges = 0
+      $l_started = 0
+      # A new session asks the timer which firmware it runs, unless a request
+      # is still on its way or waiting.
+      if $req_kind == 0 and $l_next == 0 and $pending_release == 0 do
+        $fw = 0
+      end
+      # A new game ends the last game's unlock retries.
+      $pending_release = 0
+      $rel = 0
       if config.lock_min > 0 do
         $pending_start = 1
         $start_retries = 2
@@ -266,6 +549,12 @@ defplugin SmartLock do
       return 0
     end
 
+    # AUTO during the finish phase counts as STOP: the device has taken the
+    # motor back already. (Mode 2 is a plugin taking the motor, which this
+    # plugin itself does at the goal.)
+    if mode == 1 and $game == 2 do
+      mode = 0
+    end
     # Manual mode while the game runs (STOP or MANUAL) ends it and unlocks.
     if mode == 0 and $game > 0 and $game < 3 do
       end_game("Game over: unlocking", "smart-lock: game stopped early")
@@ -276,7 +565,8 @@ defplugin SmartLock do
     string extra
 
     return 0 unless config.enabled
-    return 0 if $pending_release == 1
+    # An unlock is waiting, being retried, or failed: no more lock time.
+    return 0 if $rel > 0
     return 0 if $game > 1
 
     if $game == 1 do
@@ -312,12 +602,20 @@ defplugin SmartLock do
   end
 
   on :tick with now do
-    int rc
-    int lock_ms
+    int kind
     int left_s
-    string body
 
-    return 0 unless config.enabled
+    # Turned off: a running game ends (the motor is handed back and the lock
+    # opened), then only the unlock and the motor hand-back go on.
+    if config.enabled == false do
+      if $game == 2 do
+        stop_finish(now, "Smart Lock off: unlocking", "smart-lock: disabled")
+      end
+      if $game == 1 do
+        end_game("Smart Lock off: unlocking", "smart-lock: disabled")
+      end
+      return 0 if $game == 0 and $pending_release == 0 and $l_next == 0
+    end
 
     # Finish time is over: stop the motor, and hand it back 300 ms later.
     # Releasing control keeps whatever speed the motor has, the motor only
@@ -351,126 +649,286 @@ defplugin SmartLock do
 
     return 0 if $req_kind != 0
     return 0 if http_busy() != 0
+    return 0 if now - $hold_at < 1000
 
-    if $pending_release == 1 do
-      rc = send(2, "POST", "/api/v1/timer/release", "{}")
-      if rc > 0 do
-        $pending_release = 0
+    # The next request of a stock chain goes first (it is never an intent of
+    # its own). Then: unlock, start, time change, status.
+    kind = $l_next
+    if kind == 0 do
+      if $pending_status == 1 do
+        kind = 4
       end
-      return 0
+      if $pending_delta_ms != 0 do
+        kind = 1
+      end
+      if $pending_start == 1 do
+        kind = 3
+      end
+      if $pending_release == 1 do
+        # A retry waits 5 s after the last failed try.
+        return 0 if now - $rel_try < 5000
+        kind = 2
+      end
+      return 0 if kind == 0
+
+      # Which firmware? Asked once, before the first request of a session.
+      if $fw == 0 do
+        if config.api == 0 do
+          send(5)
+          return 0
+        end
+        $fw = config.api
+      end
+      # Stock: the same intent, 10 higher. A start, a time change and a status
+      # read all begin with a timer read; a running timer is never overwritten.
+      if $fw == 2 do
+        kind = kind + 10
+      end
     end
 
-    if $pending_start == 1 do
-      lock_ms = config.lock_min * 60000
-      body = concat("{\"duration_ms\":", to_string(round(lock_ms)), "}")
-      rc = send(3, "POST", "/api/v1/timer/start", body)
-      if rc > 0 do
-        $pending_start = 0
-      end
-      return 0
+    return 0 if send(kind) <= 0
+    $l_next = 0
+    if kind > 10 do
+      kind = kind - 10
     end
-
-    if $pending_delta_ms != 0 do
-      body = concat("{\"delta_ms\":", to_string(round($pending_delta_ms)), "}")
-      rc = send(1, "POST", "/api/v1/timer/adjust", body)
-      if rc > 0 do
-        $inflight_delta_ms = $pending_delta_ms
-        $pending_delta_ms = 0
-      end
-      return 0
+    if kind == 1 do
+      $inflight_delta_ms = $pending_delta_ms
+      $pending_delta_ms = 0
     end
-
-    if $pending_status == 1 do
-      rc = send(4, "GET", "/api/v1/status", "")
-      if rc > 0 do
-        $pending_status = 0
-      end
+    if kind == 2 do
+      $pending_release = 0
+    end
+    if kind == 3 do
+      $pending_start = 0
+    end
+    if kind == 4 do
+      $pending_status = 0
     end
   end
 
   on :http_response with status do
     int kind
+    int state
+    int left_s
+    int ans
+    string code
+
     kind = $req_kind
     $req_kind = 0
     concat("smart-lock: reply ", to_string(kind), " status ", to_string(status)) |> log()
 
-    if kind == 4 do
-      if status == 200 do
-        note_lock_left()
-      end
-      return 0
+    # ans: 0 no answer (none, or a 5xx: no verdict), 1 an answer, 4 a
+    # refusal (4xx).
+    if status > 0 and status < 500 do
+      ans = 1
+    end
+    if status >= 400 and status < 500 do
+      ans = 4
     end
 
-    if kind == 2 do
-      if status == 200 do
-        $edges = 0
-        $added_ms = 0
-        $release_retries = 0
-        $lock_left_ms = 0
-        toast("Lock released")
-        return 0
-      end
-
-      if status == 409 do
-        log_code("smart-lock: refused: ")
-        toast("Unlock refused (sealed?)")
-        return 0
-      end
-
-      if $release_retries > 0 do
-        $release_retries = $release_retries - 1
-        $pending_release = 1
-      else
-        toast("Unlock failed (offline)")
-      end
-      return 0
+    # /api/v1 replies carry the time left.
+    if kind < 6 and status == 200 do
+      note_left(http_json_int("remaining_ms"))
     end
 
-    if kind == 3 do
-      if status == 200 do
-        note_lock_left()
-        # A new lock session: its added time starts from zero.
-        $added_ms = 0
-        config.lock_min |> to_string() |> concat("Locked (", $_, " min)") |> toast()
+    # Firmware check: only a v1 status object means OpenSmartTimer. No answer
+    # (or a 5xx) is no verdict. Anything else is read as a stock timer.
+    if kind == 5 do
+      if status == 200 and strcmp(http_json_string("api_version"), "v1") == 0 do
+        $fw = 1
         return 0
       end
-
-      # 409: already running (timer_active), or the emergency input is held.
-      if status == 409 do
-        log_code("smart-lock: start refused: ")
-        $pending_status = 1
-        toast("Lock already active?")
+      if ans == 0 do
+        no_verdict()
         return 0
       end
-
-      if $start_retries > 0 do
-        $start_retries = $start_retries - 1
-        $pending_start = 1
-      else
-        toast("Lock failed (offline)")
-      end
+      $l_next = 15
       return 0
     end
 
     if kind == 1 do
       if status == 200 do
-        note_lock_left()
         $pending_status = 0
       end
-      # Give added time back to the cap only when the timer definitely rejected
-      # it (HTTP 4xx/5xx). A timeout or connection error (status <= 0) may have
-      # been applied anyway, so it stays counted: the cap must never be bypassed.
-      if status >= 400 and $inflight_delta_ms > 0 do
-        $added_ms = $added_ms - $inflight_delta_ms
-        if $added_ms < 0 do
-          $added_ms = 0
-        end
-        log("smart-lock: adjust rejected")
-      end
-      if status < 400 and status != 200 do
-        log("smart-lock: adjust outcome unknown, kept against the cap")
+      # Give added time back to the cap only when the timer refused it
+      # (HTTP 4xx). A timeout, a connection error or a 5xx may have been
+      # applied anyway, so it stays counted: the cap must never be bypassed.
+      if ans == 4 do
+        refund()
       end
       $inflight_delta_ms = 0
+      return 0
+    end
+
+    # Unlock. Stock: the timer is read back before it is called open.
+    if kind == 2 or kind == 12 do
+      if status == 200 do
+        if kind == 12 do
+          $l_next = 16
+          return 0
+        end
+        released()
+        return 0
+      end
+      if ans == 4 do
+        log_code("smart-lock: refused: ")
+        unlock_refused(status)
+        return 0
+      end
+      retry_release()
+      return 0
+    end
+
+    if kind == 3 do
+      if status == 200 do
+        started()
+        return 0
+      end
+      # 409: already running (timer_active), or the emergency input is held.
+      # Any other 4xx is a refusal (invalid_duration, host_rejected...).
+      if ans == 4 do
+        code = log_code("smart-lock: start refused: ")
+        if strcmp(code, "emergency_input_active") == 0 do
+          toast("Lock refused (emergency)")
+          return 0
+        end
+        if status == 409 do
+          $pending_status = 1
+          toast("Lock already active?")
+          return 0
+        end
+        toast("Lock refused")
+        return 0
+      end
+      retry_start()
+      return 0
+    end
+
+    return 0 if kind == 4
+
+    # Stock: the lock mode, read before a time change. "1" is a sealed
+    # session and no answer drops the change; any other answer goes ahead.
+    if kind == 17 do
+      if status == 200 and reply_char() == 49 do
+        ans = 0
+      end
+      if $pending_release == 1 or ans == 0 do
+        refund()
+        return 0
+      end
+      $l_next = 19
+      return 0
+    end
+
+    # Stock: a set (start or new time left). The reply must say "closed".
+    if kind > 17 do
+      if status == 200 and reply_char() == 99 do
+        note_left($l_set_s * 1000)
+        $inflight_delta_ms = 0
+        if kind == 18 do
+          started()
+        end
+        return 0
+      end
+      if ans > 0 do
+        # Answered, but not "closed": refused.
+        refund()
+        if kind == 18 do
+          $l_started = 0
+          toast("Lock refused")
+        end
+        return 0
+      end
+      # No answer: the set may have been applied. It is never sent again
+      # blindly: a start goes back to the timer read, a time change stays
+      # counted.
+      $inflight_delta_ms = 0
+      if kind == 18 do
+        $l_started = 1
+        retry_start()
+      end
+      return 0
+    end
+
+    # Stock: a timer read (kinds 11, 13-16).
+    if status == 200 do
+      state = timer_state()
+    end
+
+    if state == 0 do
+      if kind == 11 do
+        refund()
+      end
+      if kind == 13 do
+        retry_start()
+      end
+      if kind == 15 do
+        if ans == 0 do
+          no_verdict()
+          return 0
+        end
+        # Something answered, but not a timer: nothing is driven.
+        $pending_release = 0
+        $rel = 0
+        $pending_start = 0
+        no_verdict()
+        toast("Timer not recognised")
+      end
+      if kind == 16 do
+        retry_release()
+      end
+      return 0
+    end
+
+    note_left($l_rem_s * 1000)
+
+    if kind == 15 do
+      $fw = 2
+      return 0
+    end
+
+    if kind == 16 do
+      if state == 1 do
+        released()
+        return 0
+      end
+      unlock_refused(409)
+      return 0
+    end
+
+    if kind == 13 do
+      # The game ended while the timer was being read: no lock.
+      return 0 if $game != 1 or $pending_release == 1
+      if state == 1 do
+        # Open: lock it.
+        $l_set_s = config.lock_min * 60
+        $l_next = 18
+        return 0
+      end
+      # Closed: never overwritten. A start whose reply was lost shows here.
+      if $l_started == 1 do
+        started()
+        return 0
+      end
+      toast("Lock already active?")
+      return 0
+    end
+
+    if kind == 11 do
+      # Only a closed, running timer takes a time change, not one about to
+      # open (a set that arrives after it opened would start a new lock), and
+      # not while an unlock waits. Paused: skipped, as a set ends the pause.
+      left_s = $l_rem_s + ($inflight_delta_ms / 1000)
+      if $pending_release == 1 or state != 2 or $l_rem_s < 3 or left_s > 86400 do
+        refund()
+        return 0
+      end
+      # Removing more than is left sets 1 s: the timer then opens by itself.
+      if left_s < 1 do
+        left_s = 1
+      end
+      $l_set_s = left_s
+      $l_next = 17
     end
   end
 end
