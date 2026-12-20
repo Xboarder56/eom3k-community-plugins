@@ -34,7 +34,8 @@ speed.
 | Plugin | What it does | Firmware | From |
 |---|---|---|---|
 | [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community |
-| [smart-lock](features/smart-lock) | Edging game and penalties with a MagBound lock timer over Wi-Fi (OpenSmartTimer or stock firmware) | 2.1.0-rc.4+ | Community |
+| [magbound-lock](features/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community |
+| [opensmarttimer-lock](features/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community |
 | [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time | 2.1 | Maus-Tec |
 | [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec |
 

@@ -106,7 +106,7 @@ defplugin SensitivityPerDenial do
     return 0 if $applied_pct == 0
     none = 0
     set_arousal_threshold_offset(none)
-    # Globals are assigned from a local inside `def` (see smart-lock's runtime notes).
+    # Globals are assigned from a local inside `def` (see opensmarttimer-lock's runtime notes).
     $applied_pct = none
     $applied_limit = none
     return 1
