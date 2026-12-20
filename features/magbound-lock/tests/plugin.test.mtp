@@ -1,0 +1,1170 @@
+# Tests for the MagBound Lock feature plugin: the stock firmware's text routes
+# (/getTimer, /setMagnetLock, /getLockMode). The default reply below is an
+# open timer.
+
+deftest for MagboundLock do
+  mock http_busy = () -> 0
+  mock http_request = (string method, string url, string body) -> 1
+  mock http_set_header = (string name, string value) -> 0
+  mock http_json_string = (string path) -> ""
+  mock http_json_int = (string path) -> 600000
+  mock http_response_length = () -> 10
+  mock http_response_body = () -> "0;open;0"
+  mock notify = (string text) -> 0
+  mock log = (string msg) -> 0
+  mock millis = () -> 1000
+  mock request_motor_control = () -> 0
+  mock release_motor_control = () -> 0
+  mock set_motor_speed = (int speed) -> 0
+
+  describe "requests" do
+    test "a game start reads the timer, with no client header" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_request called with "GET", "http://t.local/getTimer", ""
+      expect http_request called == 1 times
+      expect http_set_header not called
+    end
+  end
+
+  describe "stock start" do
+    test "start never overwrites a running timer" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      expect http_request called with "GET", "http://smarttimer.local/getTimer", ""
+      emit :http_response with 200
+      expect notify called with "Lock already active?"
+      assert $l_rem_s == 897
+      emit :tick with 1200
+      expect http_request called == 1 times
+    end
+
+    test "a start whose reply is lost is read back, not sent again" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      emit :http_response with -2
+      assert $l_started == 1
+      emit :tick with 1300
+      mock http_response_body = () -> "1799000;closed;0"
+      emit :http_response with 200
+      expect notify called with "Locked (30 min)"
+      emit :tick with 1400
+      expect http_request called == 3 times
+    end
+
+    test "start retries are used up by lost set replies" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      emit :http_response with -2
+      emit :tick with 1300
+      emit :http_response with 200
+      emit :tick with 1400
+      emit :http_response with -2
+      emit :tick with 1500
+      emit :http_response with 200
+      emit :tick with 1600
+      emit :http_response with -2
+      expect notify called with "Lock failed (offline)"
+      assert $pending_start == 0
+      emit :tick with 1700
+      expect http_request called == 6 times
+    end
+
+    test "a set refused with 409 is a refusal" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      mock http_response_body = () -> "sealed"
+      emit :http_response with 409
+      expect notify called with "Lock refused"
+      assert $pending_start == 0
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "a set answered 200 without closed is a refusal" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      mock http_response_body = () -> "open"
+      emit :http_response with 200
+      expect notify called with "Lock refused"
+      expect notify not called with "Locked (30 min)"
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "STOP during a stock start: no set is sent afterwards" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :mode_set with 0
+      emit :http_response with 200
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      emit :http_response with 200
+      emit :tick with 1300
+      emit :http_response with 200
+      emit :tick with 1400
+      emit :tick with 1500
+      expect http_request not called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1800000", ""
+    end
+
+    test "STOP while a stock start read fails: the start is not tried again" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :mode_set with 0
+      emit :http_response with -2
+      assert $pending_start == 0
+      assert $pending_release == 1
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      emit :tick with 1400
+      emit :tick with 1500
+      expect http_request called == 3 times
+    end
+  end
+
+  describe "stock time changes" do
+    test "an edge adds time: read, lock mode, set" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      assert $added_ms == 60000
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      expect http_request called with "GET", "http://t.local/getLockMode", ""
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      emit :tick with 1400
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=957000", ""
+      mock http_response_body = () -> "closed"
+      emit :http_response with 200
+      assert $added_ms == 60000
+      assert $inflight_delta_ms == 0
+      assert $lock_left_ms == 957000
+    end
+
+    test "a sealed session is left alone" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_body = () -> "1"
+      emit :http_response with 200
+      assert $added_ms == 0
+      emit :tick with 1400
+      expect http_request called == 3 times
+    end
+
+    test "lock mode: a 404 goes ahead" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      emit :http_response with 404
+      emit :tick with 1400
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=957000", ""
+    end
+
+    test "lock mode: no answer drops the change and gives it back to the cap" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      emit :http_response with -2
+      assert $added_ms == 0
+      emit :tick with 1400
+      expect http_request called == 3 times
+    end
+
+    test "a refused set gives the time back to the cap" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      emit :tick with 1400
+      mock http_response_body = () -> "sealed"
+      emit :http_response with 409
+      assert $added_ms == 0
+      assert $inflight_delta_ms == 0
+    end
+
+    test "an open or paused timer takes no time change" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $added_ms == 0
+      mock http_response_body = () -> "897412;closed;1"
+      emit :orgasm_denial with 400
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $added_ms == 0
+      mock http_response_body = () -> "897412;paused"
+      emit :orgasm_denial with 400
+      emit :tick with 1400
+      emit :http_response with 200
+      assert $added_ms == 0
+      emit :tick with 1500
+      expect http_request called == 4 times
+    end
+
+    test "removing more time than is left sets one second" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+        bool edge_removes = true
+      end
+      mock http_response_body = () -> "30000;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      emit :tick with 1400
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1000", ""
+    end
+
+    test "a set whose reply is lost is not sent again and stays counted" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      emit :tick with 1400
+      emit :http_response with -2
+      assert $added_ms == 60000
+      emit :tick with 1500
+      emit :tick with 1600
+      expect http_request called == 4 times
+    end
+
+    test "time past the 24 h limit is not sent" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "86390000;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $added_ms == 0
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "a timer about to open takes no added time" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "2400;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $added_ms == 0
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "STOP during a time change: nothing is set after the unlock" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :orgasm_denial with 400
+      emit :tick with 1200
+      # STOP while the timer read of the time change is in flight
+      emit :mode_set with 0
+      emit :http_response with 200
+      assert $l_next == 0
+      emit :tick with 1300
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      # the unlock is refused (sealed): still no set afterwards
+      emit :http_response with 409
+      expect notify called with "Unlock refused (sealed?)"
+      emit :tick with 1400
+      emit :tick with 1500
+      expect http_request called == 3 times
+    end
+  end
+
+  describe "stock unlock" do
+    test "release is confirmed by reading the timer" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :mode_set with 0
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      mock http_response_body = () -> "open"
+      emit :http_response with 200
+      expect notify not called with "Lock released"
+      emit :tick with 1300
+      mock http_response_body = () -> "0;open;0"
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      assert $lock_left_ms == 0
+    end
+
+    test "a timer still closed after the release is reported, not retried" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :mode_set with 0
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      emit :http_response with 200
+      expect notify called with "Unlock refused (sealed?)"
+      emit :tick with 20000
+      expect http_request called == 3 times
+    end
+
+    test "an unlock with no answer is retried every 5 s for 10 minutes" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :mode_set with 0
+      emit :tick with 1200
+      emit :http_response with -1
+      expect notify called with "Unlock: retrying"
+      emit :tick with 5900
+      expect http_request called == 2 times
+      emit :tick with 6000
+      expect http_request called == 3 times
+      expect http_request not called with "POST", "http://t.local/api/v1/timer/release", "{}"
+      # The release went through but its confirm read got no answer: retried.
+      emit :http_response with 200
+      emit :tick with 6100
+      emit :http_response with -2
+      emit :tick with 11000
+      expect http_request called == 5 times
+      mock millis = () -> 601000
+      emit :http_response with -1
+      expect notify called with "Unlock failed (offline)"
+      emit :tick with 700000
+      expect http_request called == 5 times
+    end
+  end
+
+  describe "timer reply parsing" do
+    test "the time left near 24 h is read exactly" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+      mock http_response_body = () -> "86399999;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $l_rem_s == 86399
+      assert $lock_left_ms == 86399000
+    end
+
+    test "two fields, other words for the state, and spaces" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      mock http_response_body = () -> "5000;locked"
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      expect notify called with "Lock already active?"
+      assert $l_rem_s == 5
+
+      mock http_response_body = () -> "0;unlocked;0"
+      emit :mode_set with 0
+      emit :mode_set with 1
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $l_next == 8
+
+      mock http_response_body = () -> " 7000; closed ;0 "
+      emit :mode_set with 0
+      assert $l_next == 0
+      emit :mode_set with 1
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $l_rem_s == 7
+    end
+
+    test "replies that are not a timer reading are never read as open" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      # four fields
+      mock http_response_body = () -> "5000;open;0;1"
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $pending_start == 1
+      # a negative number
+      mock http_response_body = () -> "-5000;open;0"
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $pending_start == 1
+      # ten digits
+      mock http_response_body = () -> "1234567890;open;0"
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $l_next == 0
+      expect notify called with "Lock failed (offline)"
+    end
+
+    test "open and paused, a bad pause bit, an unknown state, a cut-off body" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      mock http_response_body = () -> "0;open;1"
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $l_next == 0
+      mock http_response_body = () -> "0;open;2"
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $l_next == 0
+      mock http_response_body = () -> "0;ajar;0"
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $l_next == 0
+      expect notify called with "Lock failed (offline)"
+
+      mock http_response_body = () -> "0;open;0"
+      mock http_response_length = () -> -1
+      emit :mode_set with 0
+      emit :mode_set with 1
+      emit :tick with 1400
+      emit :tick with 1500
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $pending_start == 1
+    end
+  end
+
+  describe "time change guards" do
+    test "a read that showed 4 s left goes no further once the slot frees up late" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "4000;closed;0"
+
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      expect http_request called with "GET", "http://t.local/getTimer", ""
+      emit :http_response with 200
+      assert $l_next == 7
+      # Another plugin holds the HTTP slot for 9 s.
+      mock http_busy = () -> 1
+      mock millis = () -> 10100
+      emit :tick with 10000
+      mock http_busy = () -> 0
+      emit :tick with 10100
+      assert $l_next == 0
+      assert $added_ms == 0
+      emit :tick with 10200
+      expect http_request called == 1 times
+    end
+
+    test "a lock-mode reply that comes when the timer is about to open drops the change" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "4000;closed;0"
+
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/getLockMode", ""
+      mock http_response_length = () -> 1
+      mock http_response_body = () -> "0"
+      mock millis = () -> 2500
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $added_ms == 0
+      emit :tick with 2600
+      expect http_request called == 2 times
+    end
+
+    test "the set goes no further when the timer is about to open" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "5000;closed;0"
+
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      mock http_response_length = () -> 1
+      mock http_response_body = () -> "0"
+      mock millis = () -> 1500
+      emit :http_response with 200
+      assert $l_next == 9
+      mock millis = () -> 3500
+      emit :tick with 3500
+      assert $l_next == 0
+      assert $added_ms == 0
+      emit :tick with 3600
+      expect http_request called == 2 times
+    end
+
+    test "the set takes off the seconds gone since the read" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      mock http_response_length = () -> 1
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      mock millis = () -> 11000
+      emit :tick with 11000
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=947000", ""
+      mock http_response_length = () -> 6
+      mock http_response_body = () -> "closed"
+      emit :http_response with 200
+      assert $lock_left_ms == 947000
+    end
+
+    test "a set answered 200 without closed stays counted against the cap" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 600
+        int max_added_min = 10
+      end
+
+      mock http_response_length = () -> 14
+      mock http_response_body = () -> "897412;closed;0"
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      mock http_response_length = () -> 1
+      mock http_response_body = () -> "0"
+      emit :http_response with 200
+      emit :tick with 1300
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1497000", ""
+      mock http_response_length = () -> 6
+      mock http_response_body = () -> "Closed"
+      emit :http_response with 200
+      assert $added_ms == 600000
+      assert $inflight_delta_ms == 0
+      # The cap is full: the next edge sends nothing.
+      emit :orgasm_denial with 400
+      expect notify called with "Lock (time cap) 14:57"
+      emit :tick with 2100
+      expect http_request called == 3 times
+    end
+
+    test "edges while the start is unanswered stay counted after it starts" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 20
+        int lock_min = 30
+        int edge_s = 600
+        int max_added_min = 10
+      end
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1800000", ""
+      emit :orgasm_denial with 400
+      assert $added_ms == 600000
+      mock http_response_body = () -> "closed"
+      emit :http_response with 200
+      expect notify called with "Locked (30 min)"
+      assert $added_ms == 600000
+      assert $pending_delta_ms == 600000
+      emit :orgasm_denial with 400
+      assert $pending_delta_ms == 600000
+      emit :tick with 1300
+      expect http_request called with "GET", "http://t.local/getTimer", ""
+      assert $inflight_delta_ms == 600000
+    end
+
+    test "a time change queued before the game is dropped by AUTO" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 20
+        int lock_min = 30
+        int edge_s = 600
+        int max_added_min = 10
+      end
+
+      mock http_busy = () -> 1
+      emit :orgasm_denial with 400
+      assert $pending_delta_ms == 600000
+      emit :mode_set with 1
+      assert $pending_delta_ms == 0
+      mock http_busy = () -> 0
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_body = () -> "closed"
+      emit :http_response with 200
+      assert $added_ms == 0
+      emit :tick with 1400
+      expect http_request called == 2 times
+    end
+
+    test "turned off during a time change: nothing more is sent, and it is given back" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+      mock http_response_length = () -> 14
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :orgasm_denial with 400
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $l_next == 7
+
+      config do
+        bool enabled = false
+        string host = "t.local"
+        int edge_s = 60
+      end
+
+      emit :tick with 1200
+      assert $l_next == 0
+      assert $added_ms == 0
+      assert $inflight_delta_ms == 0
+
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int edge_s = 60
+      end
+
+      emit :tick with 1300
+      expect http_request called == 1 times
+    end
+
+    test "turned off with a time change queued: it is given back, and never sent" do
+      config do
+        bool enabled = true
+        int edge_s = 60
+      end
+
+      mock http_busy = () -> 1
+      emit :orgasm_denial with 400
+      config do
+        bool enabled = false
+        int edge_s = 60
+      end
+
+      emit :tick with 1100
+      assert $pending_delta_ms == 0
+      assert $added_ms == 0
+      config do
+        bool enabled = true
+        int edge_s = 60
+      end
+
+      mock http_busy = () -> 0
+      emit :tick with 1200
+      expect http_request not called
+    end
+  end
+
+  describe "state words and unlocks" do
+    test "a confirm read with an unknown state word is not taken as open" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+      end
+      mock http_response_length = () -> 14
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :mode_set with 0
+      emit :tick with 1200
+      emit :http_response with 200
+      emit :tick with 1300
+      mock http_response_length = () -> 16
+      mock http_response_body = () -> "897412;unknown;0"
+      emit :http_response with 200
+      expect notify not called with "Lock released"
+      expect notify called with "Unlock: retrying"
+      assert $pending_release == 1
+    end
+
+    test "state words that only start like a known one are not a timer reply" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+
+      mock http_response_body = () -> "0;opened;0"
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $pending_start == 1
+      mock http_response_body = () -> "0;ope;0"
+      emit :tick with 1200
+      emit :http_response with 200
+      assert $l_next == 0
+      assert $pending_start == 1
+      mock http_response_body = () -> "0;o"
+      emit :tick with 1300
+      emit :http_response with 200
+      assert $l_next == 0
+      expect notify called with "Lock failed (offline)"
+
+      mock http_response_body = () -> "0;unlockedx;0"
+      emit :mode_set with 0
+      emit :mode_set with 1
+      emit :tick with 1400
+      emit :tick with 1500
+      emit :http_response with 200
+      assert $l_next == 0
+      mock http_response_body = () -> "0;u n l o c k e d"
+      emit :tick with 1600
+      emit :http_response with 200
+      assert $l_next == 8
+    end
+
+    test "after a refused unlock, later edges add no lock time" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :mode_set with 0
+      emit :tick with 1200
+      emit :http_response with 409
+      expect notify called with "Unlock refused (sealed?)"
+      assert $rel == 3
+      emit :orgasm_denial with 400
+      assert $pending_delta_ms == 0
+      assert $added_ms == 0
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "a new game during unlock retries keeps the old lock, and STOP queues the release again" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 30
+      end
+      mock http_response_length = () -> 14
+      mock http_response_body = () -> "897412;closed;0"
+
+      emit :mode_set with 1
+      emit :mode_set with 0
+      emit :tick with 1100
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      emit :http_response with -1
+      assert $rel == 2
+      emit :mode_set with 1
+      assert $rel == 0
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/getTimer", ""
+      emit :http_response with 200
+      expect notify called with "Lock already active?"
+      emit :tick with 1300
+      expect http_request not called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1800000", ""
+      emit :mode_set with 0
+      emit :tick with 1400
+      expect http_request called == 3 times
+      assert $req_kind == 2
+    end
+  end
+
+  describe "game and motor" do
+    test "Unlock After Orgasm: motor at full until Max Finish s, then stop, hand back, unlock" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 2
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 310
+      assert $game == 2
+      expect request_motor_control called
+      expect set_motor_speed called with 255
+      emit :tick with 30000
+      expect http_request not called
+      emit :tick with 61000
+      assert $game == 3
+      expect set_motor_speed called with 0
+      expect notify called with "Time's up"
+      emit :tick with 61100
+      expect release_motor_control not called
+      emit :tick with 61300
+      assert $game == 0
+      expect release_motor_control called
+      emit :mode_set with 0
+      expect notify not called with "Game over: unlocking"
+      emit :tick with 61400
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      emit :http_response with 200
+      emit :tick with 61500
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      assert $edges == 0
+    end
+
+    test "turned off during the finish phase: the motor stops, is handed back, and the lock opens" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 600
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      assert $game == 2
+      config do
+        bool enabled = false
+        string host = "t.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 600
+      end
+
+      emit :tick with 2000
+      assert $game == 3
+      expect set_motor_speed called with 0
+      expect notify called with "Smart Lock off: unlocking"
+      emit :tick with 2300
+      assert $game == 0
+      expect release_motor_control called
+      emit :tick with 2400
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      emit :http_response with 200
+      emit :tick with 2500
+      emit :http_response with 200
+      expect notify called with "Lock released"
+      emit :tick with 2600
+      expect http_request called == 2 times
+    end
+
+    test "turned off during the game: the game ends and the lock opens" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      config do
+        bool enabled = false
+        string host = "t.local"
+        int game_goal = 5
+        int lock_min = 0
+        int edge_s = 60
+      end
+
+      emit :tick with 2000
+      assert $game == 0
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      expect http_request called == 1 times
+    end
+
+    test "AUTO during the finish phase ends it and unlocks, without touching the motor" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      assert $game == 2
+      emit :mode_set with 2
+      assert $game == 2
+      emit :mode_set with 1
+      assert $game == 0
+      expect notify called with "Game over: unlocking"
+      emit :tick with 2000
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=0", ""
+      expect set_motor_speed called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "an orgasm in the finish phase stops the motor, then unlocks" do
+      config do
+        bool enabled = true
+        int game_goal = 1
+        int lock_min = 0
+        bool orgasm_unlock = true
+      end
+
+      emit :mode_set with 1
+      emit :orgasm_denial with 400
+      emit :orgasm_start
+      assert $game == 3
+      expect set_motor_speed called with 0
+      emit :tick with 1300
+      assert $game == 0
+      assert $pending_release == 1
+      expect release_motor_control called
+    end
+
+    test "the cap holds over many edges and new games" do
+      config do
+        bool enabled = true
+        int game_goal = 100
+        int lock_min = 0
+        int edge_s = 600
+        int max_added_min = 30
+      end
+
+      mock http_busy = () -> 1
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      assert $added_ms == 1800000
+      emit :orgasm_denial with 300
+      expect notify called with "Edge 4/100 (time cap)"
+      # STOP and a new game: the release is not confirmed, so the total stays.
+      emit :mode_set with 0
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      assert $added_ms == 1800000
+      assert $pending_delta_ms == 0
+    end
+  end
+end
