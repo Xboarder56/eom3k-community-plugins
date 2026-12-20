@@ -31,6 +31,44 @@ deftest for MagboundLock do
       expect http_request called == 1 times
       expect http_set_header not called
     end
+
+    test "an open timer is locked for Lock Time, and the new session starts from zero" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 5
+      end
+
+      $added_ms = 900000
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :http_response with 200
+      emit :tick with 1200
+      expect http_request called with "GET", "http://t.local/setMagnetLock?t_state=1&i_state=1800000", ""
+      mock http_response_body = () -> "closed"
+      emit :http_response with 200
+      expect notify called with "Locked (30 min)"
+      assert $added_ms == 0
+      assert $lock_left_ms == 1800000
+      emit :tick with 1300
+      expect http_request called == 2 times
+    end
+
+    test "too little memory for a request: wait 1 s before the next try" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+      mock http_request = (string method, string url, string body) -> -3
+
+      emit :mode_set with 1
+      emit :tick with 1100
+      emit :tick with 1500
+      emit :tick with 1999
+      expect http_request called == 1 times
+      emit :tick with 2000
+      expect http_request called == 2 times
+    end
   end
 
   describe "stock start" do

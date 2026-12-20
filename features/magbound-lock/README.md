@@ -132,3 +132,15 @@ total, and sets it. So:
 - Turning the plugin off during the game or the finish phase ends the game: the motor is handed
   back and the lock opened. **AUTO** during the finish phase does the same.
 - Edges made while the lock is starting stay counted against the cap of the new lock session.
+
+## Changes in smart-lock 0.2.0
+
+- New edging game: Edge Goal, Lock Time (starts the lock), Unlock After Orgasm, Max Finish s.
+  Stopping the game early unlocks.
+- Lock time left on edge messages; finish-phase countdown.
+- `Edge Mode` (0–3) is replaced by Edge Goal, Time Per Edge and Edges Remove Time.
+- `Orgasm Unlock` (0–2) is replaced by Unlock After Orgasm (detected orgasm); the "on orgasm permit"
+  option is gone. `Orgasm Hold Before Unlock` is gone: the lock opens right after the orgasm.
+- Requests no longer send `operation_id`.
+- Saved 0.1.0 settings other than Enable, Timer Address and Show Messages reset to their defaults,
+  so the game stays off after upgrading until you set an Edge Goal.

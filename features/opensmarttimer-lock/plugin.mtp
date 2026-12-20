@@ -223,9 +223,9 @@ defplugin OpensmarttimerLock do
 
   # The timer answered the unlock with a refusal (409: sealed?): no retry,
   # and later edges add no time.
-  def unlock_refused(int code) do
+  def unlock_refused(int refusal) do
     $rel = 3
-    if code == 409 do
+    if refusal == 409 do
       toast("Unlock refused (sealed?)")
       return 0
     end
