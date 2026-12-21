@@ -19,40 +19,45 @@ firmware 2.1. The "Firmware" column says what each one needs.
 A driver connects to a toy found with the device's Bluetooth scan and follows the device's motor
 speed.
 
-| Plugin | Device | Firmware | From |
-|---|---|---|---|
-| [lovense](drivers/lovense) | Lovense toys with one vibration motor | 2.0.2+ | Maus-Tec |
-| [lovense-edge](drivers/lovense-edge) | Lovense Edge and Edge 2 (two motors) | 2.0.2+ | Maus-Tec |
-| [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air) | 2.0.2+ | Maus-Tec |
-| [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation) | 2.0.2+ | Maus-Tec |
-| [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec |
-| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial | 2.1.0-rc.4+ | Community |
-| [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community |
+| Plugin | Device | Firmware | From | Download |
+|---|---|---|---|---|
+| [lovense](drivers/lovense) | Lovense toys with one vibration motor | 2.0.2+ | Maus-Tec | [lovense-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-driver.json) |
+| [lovense-edge](drivers/lovense-edge) | Lovense Edge and Edge 2 (two motors) | 2.0.2+ | Maus-Tec | [lovense-edge-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-edge-driver.json) |
+| [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air) | 2.0.2+ | Maus-Tec | [lovense-max-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-max-driver.json) |
+| [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation) | 2.0.2+ | Maus-Tec | [lovense-nora-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-nora-driver.json) |
+| [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec | [nobra-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/nobra-driver.json) |
+| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial | 2.1.0-rc.4+ | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
+| [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
 
 ### Features (`features/`)
 
-| Plugin | What it does | Firmware | From |
-|---|---|---|---|
-| [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community |
-| [magbound-lock](features/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community |
-| [opensmarttimer-lock](features/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community |
-| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time | 2.1 | Maus-Tec |
-| [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec |
+| Plugin | What it does | Firmware | From | Download |
+|---|---|---|---|---|
+| [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community | [sensitivity-per-denial.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/sensitivity-per-denial.json) |
+| [magbound-lock](features/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
+| [opensmarttimer-lock](features/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
+| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time | 2.1 | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
+| [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec | [woah-there-buddy.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/woah-there-buddy.json) |
 
 Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runtime stress test) and
 `hw-api-smoke-test` (drives the motor, LEDs and lock on its own).
 
 ## Installing a plugin
 
-No packaged releases are published from this fork yet, so build the plugin first (see
-[Building](#building)). That gives you `<plugin>/dist/plugin.json`. Do not copy the `plugin.mtp`
-source: the device only runs the compiled `plugin.json`.
+Download the plugin's `.json` from the **Download** column above. Those files are rebuilt from
+`main` on every change and kept in the
+[Latest plugin downloads](https://github.com/Xboarder56/eom3k-community-plugins/releases/tag/plugins-latest)
+release. They are the compiled plugins with the spacing taken out, so they install as they are.
+Do not use the `plugin.mtp` source: the device only runs the compiled file.
 
 - **Community firmware 2.1.1 or newer:** open the device's web page, go to **Plugins**, then
-  **Install a plugin**, and pick the `plugin.json`. The device loads it without a restart where
+  **Install a plugin**, and pick the downloaded file. The device loads it without a restart where
   it can. Each plugin's settings are on the same page (2.1.3).
 - **Any firmware, from the SD card:** create `plugins/<plugin-name>/` at the top level of the
-  card, put `plugin.json` in it, and restart the device.
+  card, put the file in it renamed to `plugin.json`, and restart the device. `<plugin-name>` is
+  the file's name without `.json` (for example `plugins/magbound-lock/plugin.json`).
+
+To build them yourself instead, see [Building](#building).
 
 Feature plugins that drive an output ship turned off: turn them on in the plugin's settings
 (Plugin Settings on the device, or the web page). A driver works once its toy is paired and
@@ -70,7 +75,12 @@ npm i -g @maustec/mt-sdk@$(cat .mt-sdk-version)   # the version CI uses
 mt-sdk build     # compile every plugin to <plugin>/dist/plugin.json
 mt-sdk test      # run every tests/*.test.mtp
 mt-sdk package   # dist/packages/<name>-<version>.zip and .sha256
+python3 tools/compact_plugins.py   # dist/install/<name>.json, the ready-to-install files
 ```
+
+`mt-sdk build` writes the JSON with spacing, which can be more than twice the size; the web
+page takes files up to 48 KB. `tools/compact_plugins.py` writes the same plugins without the
+spacing, which is what the Download links serve. CI checks that every plugin fits.
 
 ## Writing a plugin
 

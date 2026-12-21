@@ -43,3 +43,52 @@ jobs:
       # Validates every plugin's name and version without writing anything.
       - name: Check packaging
         run: mt-sdk package --dry-run
+
+      # One compact <name>.json per plugin, checked against the web page's 48 KB install limit.
+      - name: Ready-to-install files
+        run: python3 tools/compact_plugins.py dist/install
+
+      - name: Keep the install files
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugins
+          path: dist/install/*.json
+
+  # Every push to main refreshes the "plugins-latest" release: one ready-to-install
+  # <name>.json per plugin, linked from the README's plugin tables.
+  latest:
+    name: Publish latest downloads
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: plugins-latest
+      cancel-in-progress: true
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins
+          path: install
+
+      - name: Update the plugins-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          notes="Ready-to-install plugin files, rebuilt from main ($short) on every change. Download the .json for your plugin and install it from the device's web page (Plugins, Install a plugin), or copy it to the SD card as plugins/<name>/plugin.json. Built from the source at that commit; these files are not versioned releases."
+          if gh release view plugins-latest >/dev/null 2>&1; then
+            # Move the tag to this commit, then replace the files.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/plugins-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release edit plugins-latest --notes "$notes" --prerelease
+            for old in $(gh release view plugins-latest --json assets -q '.assets[].name'); do
+              [ -f "install/$old" ] || gh release delete-asset plugins-latest "$old" --yes
+            done
+            gh release upload plugins-latest install/*.json --clobber
+          else
+            gh release create plugins-latest install/*.json --target "$GITHUB_SHA" \
+              --title "Latest plugin downloads" --notes "$notes" --prerelease
+          fi
