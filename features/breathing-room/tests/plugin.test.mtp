@@ -1,0 +1,408 @@
+# Tests for the Breathing Room feature plugin
+
+deftest for BreathingRoom do
+  mock millis = () -> 0
+  mock get_arousal = () -> 0
+  mock get_arousal_threshold = () -> 172
+  mock get_motor_speed = () -> 0
+  mock get_output_mode = () -> "plugin"
+  mock request_motor_control = () -> 0
+  mock release_motor_control = () -> 0
+  mock set_motor_speed = (int speed) -> 0
+  mock start_automatic_control = () -> 1
+  mock notify = (string text) -> 0
+
+  describe "safety defaults" do
+    test "does nothing when disabled, even after a short round" do
+      emit :mode_set with 1
+      mock millis = () -> 40000
+      emit :orgasm_denial with 200
+      emit :orgasm_start with 400
+      emit :tick with 41000
+      emit :tick with 200000
+      expect request_motor_control not called
+      expect set_motor_speed not called
+      expect start_automatic_control not called
+      expect release_motor_control not called
+      expect notify not called
+      assert $resting == 0
+      assert $rests == 0
+    end
+
+    test "ignores a denial outside an automatic session" do
+      config do
+        bool enabled = true
+      end
+      mock millis = () -> 40000
+      emit :orgasm_denial with 200
+      expect request_motor_control not called
+      assert $resting == 0
+    end
+  end
+
+  describe "rounds" do
+    test "the first round runs from the automatic start" do
+      config do
+        bool enabled = true
+      end
+      mock millis = () -> 10000
+      emit :mode_set with 1
+      assert $round_start_s == 10
+      mock get_motor_speed = () -> 12
+      emit :tick with 10020
+      assert $restart == 0
+      mock millis = () -> 94000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 84
+      expect notify called with "Short round 84 s: resting 60 s"
+    end
+
+    test "a round that starts at motor 0 starts when the motor turns on" do
+      config do
+        bool enabled = true
+      end
+      mock millis = () -> 10000
+      emit :mode_set with 1
+      emit :tick with 10500
+      assert $restart == 2
+      mock get_motor_speed = () -> 3
+      emit :tick with 13000
+      assert $round_start_s == 13
+      assert $restart == 0
+    end
+
+    test "the cooldown is not part of the round" do
+      config do
+        bool enabled = true
+      end
+      mock get_motor_speed = () -> 12
+      emit :mode_set with 1
+      emit :tick with 20
+      # First round 150 s: long, no rest.
+      mock millis = () -> 150000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 150
+      assert $restart == 1
+      # The motor is still on for a moment, then 0 for a 5 s cooldown, then on again.
+      emit :tick with 150010
+      assert $restart == 1
+      mock get_motor_speed = () -> 0
+      emit :tick with 150100
+      assert $restart == 2
+      emit :tick with 154000
+      mock get_motor_speed = () -> 10
+      emit :tick with 155000
+      assert $round_start_s == 155
+      # 97 s of motor time: short, although 102 s passed since the last denial.
+      mock millis = () -> 252000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 97
+      expect notify called with "Short round 97 s: resting 60 s"
+      assert $resting == 1
+    end
+
+    test "rounds are measured while the plugin is off" do
+      emit :mode_set with 1
+      mock get_motor_speed = () -> 12
+      emit :tick with 20
+      mock millis = () -> 120000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 120
+      assert $round_start_s == 120
+      mock get_motor_speed = () -> 0
+      emit :tick with 120100
+      mock get_motor_speed = () -> 10
+      emit :tick with 123000
+      assert $round_start_s == 123
+      expect request_motor_control not called
+    end
+  end
+
+  describe "rest" do
+    test "a short round gets a rest at motor 0 and a message" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      expect request_motor_control called
+      expect set_motor_speed called with 0
+      expect notify called with "Short round 84 s: resting 60 s"
+      assert $resting == 1
+      assert $rest_until_s == 144
+      assert $rests == 1
+    end
+
+    test "a round at or above Short Round gets the normal cooldown" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 100000
+      emit :orgasm_denial with 200
+      emit :tick with 101000
+      expect request_motor_control not called
+      expect set_motor_speed not called
+      expect notify not called
+      assert $resting == 0
+    end
+
+    test "only speed 0 is ever written" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 50000
+      emit :orgasm_denial with 200
+      emit :tick with 51000
+      emit :tick with 200000
+      expect set_motor_speed called with 0
+      expect set_motor_speed called 1 times
+    end
+
+    test "a denial during a rest changes nothing" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock millis = () -> 90000
+      emit :orgasm_denial with 200
+      expect request_motor_control called 1 times
+      assert $rest_until_s == 144
+      assert $last_round_s == 84
+    end
+
+    test "the rest ends only after the time and at the resume level" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      # Arousal already low, but the time has not passed.
+      emit :tick with 100000
+      emit :tick with 143000
+      expect start_automatic_control not called
+      # Time passed, arousal above 50 % of 172 (86).
+      mock get_arousal = () -> 120
+      emit :tick with 144000
+      expect start_automatic_control not called
+      expect notify called with "Rest over, waiting for arousal"
+      assert $resting == 3
+      emit :tick with 150000
+      expect start_automatic_control not called
+      mock get_arousal = () -> 86
+      emit :tick with 151000
+      expect start_automatic_control called
+      assert $resting == 0
+    end
+
+    test "the next round starts from the hand-back" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :tick with 145000
+      expect start_automatic_control called
+      mock millis = () -> 145000
+      emit :mode_set with 1
+      assert $round_start_s == 145
+      assert $resting == 0
+      assert $session == 1
+      assert $rests == 1
+    end
+
+    test "Max Rests caps the rests in a session" do
+      config do
+        bool enabled = true
+        int max_rests = 1
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :tick with 145000
+      mock millis = () -> 145000
+      emit :mode_set with 1
+      mock millis = () -> 200000
+      emit :orgasm_denial with 200
+      expect request_motor_control called 1 times
+      assert $resting == 0
+      # A new session starts counting again.
+      emit :mode_set with 0
+      mock millis = () -> 300000
+      emit :mode_set with 1
+      mock millis = () -> 350000
+      emit :orgasm_denial with 200
+      expect request_motor_control called 2 times
+      assert $resting == 1
+    end
+  end
+
+  describe "ending a rest" do
+    test "an orgasm during the rest hands back to manual on a later tick" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :tick with 90000
+      emit :orgasm_start with 400
+      expect release_motor_control not called
+      expect notify called with "Orgasm during the rest: stopped"
+      assert $resting == 2
+      emit :tick with 90100
+      expect release_motor_control called
+      assert $resting == 0
+      emit :mode_set with 0
+      emit :tick with 200000
+      expect start_automatic_control not called
+    end
+
+    test "an orgasm right at the denial waits a second before the hand-back" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :orgasm_start with 400
+      emit :tick with 84050
+      emit :tick with 85400
+      expect release_motor_control not called
+      emit :tick with 86000
+      expect release_motor_control called
+      expect start_automatic_control not called
+    end
+
+    test "STOP or manual mode during the rest ends it without a restart" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
+      assert $resting == 0
+      assert $session == 0
+      emit :tick with 200000
+      expect start_automatic_control not called
+      expect release_motor_control not called
+    end
+
+    test "a stop seen on the tick before its mode event never restarts" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock get_output_mode = () -> "manual"
+      emit :tick with 200000
+      expect start_automatic_control not called
+      assert $resting == 0
+      emit :tick with 201000
+      expect start_automatic_control not called
+    end
+
+    test "an orgasm then a stop never restarts" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :tick with 90000
+      emit :orgasm_start with 400
+      mock get_output_mode = () -> "manual"
+      emit :tick with 90100
+      expect release_motor_control not called
+      expect start_automatic_control not called
+      assert $resting == 0
+    end
+
+    test "turning the plugin off during the rest returns to automatic" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      config do
+        bool enabled = false
+      end
+      emit :tick with 85000
+      expect start_automatic_control called
+      assert $resting == 0
+    end
+
+    test "turning the plugin off after a stop does not restart" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock get_output_mode = () -> "manual"
+      config do
+        bool enabled = false
+      end
+      emit :tick with 85000
+      expect start_automatic_control not called
+    end
+
+    test "pressing automatic during the rest ends it" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock get_output_mode = () -> "automatic"
+      mock millis = () -> 90000
+      emit :mode_set with 1
+      assert $resting == 0
+      assert $round_start_s == 90
+      emit :tick with 200000
+      expect start_automatic_control not called
+    end
+  end
+
+  describe "clock wrap" do
+    test "a round across the wrap counts as long" do
+      config do
+        bool enabled = true
+      end
+      mock millis = () -> 2147400000
+      emit :mode_set with 1
+      mock millis = () -> -2147400000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 100
+      expect request_motor_control not called
+    end
+
+    test "a rest across the wrap goes on to the resume-level wait" do
+      config do
+        bool enabled = true
+      end
+      mock millis = () -> 2147400000
+      emit :mode_set with 1
+      mock millis = () -> 2147450000
+      emit :orgasm_denial with 200
+      assert $resting == 1
+      mock get_arousal = () -> 120
+      emit :tick with -2147480000
+      assert $resting == 3
+      expect start_automatic_control not called
+      mock get_arousal = () -> 10
+      emit :tick with -2147479000
+      expect start_automatic_control called
+    end
+  end
+end
