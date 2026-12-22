@@ -325,7 +325,7 @@ deftest for DynamicRoundLimits do
       assert $resting == 1
     end
 
-    test "turning the plugin off puts the speed back to 100" do
+    test "turned off: the firmware has put the speed back, so the plugin only forgets its own" do
       config do
         bool enabled = true
         bool do_rest = false
@@ -337,10 +337,9 @@ deftest for DynamicRoundLimits do
         bool enabled = false
       end
       emit :tick with 85000
-      expect set_motor_scale called with 100
       assert $scale == 100
-      emit :tick with 86000
-      expect set_motor_scale called 2 times
+      # Only the 85 at the denial
+      expect set_motor_scale called 1 times
     end
 
     test "the session end forgets the scale, the next session starts at 100" do
@@ -446,7 +445,7 @@ deftest for DynamicRoundLimits do
       assert $resting == 0
     end
 
-    test "turning the plugin off during the rest returns to automatic" do
+    test "turning the plugin off during the rest never starts the motor" do
       config do
         bool enabled = true
       end
@@ -457,7 +456,10 @@ deftest for DynamicRoundLimits do
         bool enabled = false
       end
       emit :tick with 85000
-      expect start_automatic_control called
+      assert $resting == 2
+      emit :tick with 90000
+      expect release_motor_control called 1 times
+      expect start_automatic_control not called
       assert $resting == 0
     end
 

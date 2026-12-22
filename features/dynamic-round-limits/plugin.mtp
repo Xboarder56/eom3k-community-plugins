@@ -19,7 +19,7 @@
 # - Rounds at or above Short Round: the plugin does nothing (normal cooldown, speed unchanged).
 # - "Max Actions" caps the short rounds acted on per session (0 = no cap). Everything is for this
 #   session only: the firmware puts the speed back to 100 % in manual mode, after a STOP and when
-#   the plugin is unloaded; the plugin does so itself when it is turned off.
+#   the plugin is turned off or unloaded.
 #
 # Safety:
 # - Off by default. It only ever reduces stimulation: the only motor speed it writes is 0, and it
@@ -33,8 +33,8 @@
 #   The motor is handed back at least a second after the rest began, never from the orgasm_denial
 #   or orgasm_start handler: a release there could leave the motor running in manual mode at the
 #   speed it had at the edge on firmware before 2.1.3.
-# - Turning the plugin off during a rest returns to automatic mode on the next tick, and turning it
-#   off puts the speed scale back to 100 %.
+# - Turning the plugin off during a rest is a stop: the firmware sets manual mode with the motor at
+#   0. Turning it off during a round puts the speed back to 100 % at once.
 # - Times are in whole seconds (plugin numbers are 32-bit floats). When the uptime clock wraps
 #   round, the round counts as long and a running rest goes on to the resume-level wait.
 #
@@ -49,7 +49,7 @@ defplugin DynamicRoundLimits do
   @description  "After a short round, a long rest and a lower top speed for the next rounds"
   @author       "Xboarder56"
   @license      "MIT"
-  @repository   "https://github.com/Xboarder56/eom-plugins"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
   @platforms    ["file:../../api/eom3k-2.1.3.json"]
   @permissions  ["motor:read", "motor:write", "arousal:read", "ui:notify"]
 
@@ -89,7 +89,7 @@ defplugin DynamicRoundLimits do
     # 1 from the start of an automatic session until the device returns to manual
     int session = 0
     # 0 no rest; 1 resting (timed part); 3 timed part over, waiting for the resume level;
-    # 2 an orgasm was reported: hand back to manual on a later tick
+    # 2 an orgasm was reported, or the plugin turned off: hand back to manual on a later tick
     int resting = 0
     # Round start detection: 0 done; 1 after a denial, wait for the motor at 0; 2 wait for it on
     int restart = 0
@@ -156,16 +156,6 @@ defplugin DynamicRoundLimits do
     return msg
   end
 
-  # Put the speed scale back to 100 % (the plugin was turned off).
-  def unscale() do
-    int full
-
-    full = 100
-    set_motor_scale(full)
-    $scale = full
-    return 0
-  end
-
   # One tick of a rest.
   def rest_step(int now) do
     int left
@@ -187,9 +177,10 @@ defplugin DynamicRoundLimits do
       return 0
     end
 
+    # Turned off: the firmware stops the motor and sets manual mode itself. If it has not, the
+    # motor is handed back at 0; turning the plugin off never starts it.
     unless config.enabled do
-      $resting = 0
-      start_automatic_control()
+      $resting = 2
       return 0
     end
 
@@ -293,10 +284,11 @@ defplugin DynamicRoundLimits do
       end
     end
 
-    # Turned off: the firmware cannot know, so the plugin puts the speed back itself.
+    # Turned off: the firmware has put the speed back to 100 %. Not from here: another plugin may
+    # have set its own scale since.
     if $scale < 100 do
       unless config.enabled do
-        unscale()
+        $scale = 100
       end
     end
 

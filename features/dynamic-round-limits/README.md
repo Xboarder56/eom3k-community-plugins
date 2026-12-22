@@ -45,8 +45,8 @@ Rounds of Short Round or longer change nothing: you get the normal cooldown.
 
 **Max Actions** limits how many short rounds one session acts on (`0` = no limit). Everything is
 for this session only. A session ends when the device goes back to manual mode or STOP is
-pressed. The firmware then puts the speed back to 100 %. The plugin puts it back to 100 % itself
-when you turn it off, and the firmware does so when the plugin is removed.
+pressed. The firmware then puts the speed back to 100 %. It also does so when you turn the plugin
+off or remove it.
 
 **Setting Short Round.** A good value is your Ramp Time plus about 15 s. That is 100 s with an
 85 s ramp. A round shorter than that means you reached the edge before the ramp could do much. The
@@ -89,11 +89,13 @@ a session, it starts with the next automatic session.
   restarts the motor after a stop.
 - **An orgasm during a rest ends the session.** The device goes to manual mode with the motor at
   0 (`Orgasm during the rest: stopped`). The hand-back waits at least a second after the denial.
-- **Turning the plugin off** during a rest returns to automatic mode straight away, and puts the
-  speed back to 100 %.
+- **Turning the plugin off during a rest is a stop:** the device goes to manual mode with the motor
+  at 0. Press automatic to go on.
+- **Turning it off during a lowered round** puts the speed back to 100 % at once, so the motor speeds
+  up in the middle of the round. Turn it off between sessions if you do not want that.
 - **The resume-level wait has no time limit.** If arousal stays above Resume Level, the motor stays
   off. Press STOP, switch to manual, or press automatic to go on.
-- Resume Level is a share of your saved Arousal Limit. A lower limit from another plugin (for
+- Resume Level is a share of your Arousal Limit (with Limit Scaling, the scaled one). A lower limit from another plugin (for
   example [Sensitivity Per Denial](../sensitivity-per-denial)) is not included.
 - Do not combine it with another plugin that takes the motor after a denial or sets the speed
   scale (for example [Post-Orgasm Torture](../post-orgasm-torture)).
@@ -108,7 +110,7 @@ Requires the community firmware **2.1.3 or later**, which adds the speed scale
 the firmware has, so on older firmware Lower Speed would stop with an "unresolved function" error.
 Install a newer firmware first.
 
-Not yet tried on a device.
+Checked against the firmware's own code on a computer; not yet tried on a device.
 
 ## License
 
