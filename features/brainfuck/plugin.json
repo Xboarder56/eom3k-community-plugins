@@ -1,10 +1,10 @@
 {
     "$schema": "https://schemas.maus-tec.com/mt-actions/v1.0.0/plugin.json",
     "name": "brainfuck",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "sdk_version": "1.0.0",
     "display_name": "Brainfuck",
-    "description": "Brainfuck interpreter running a Hello World program on boot. Stress-test for mt-actions loops, arrays, and branching.",
+    "description": "Brainfuck interpreter running a small program (it logs 42) at each mode_set. Stress-test for mt-actions loops, arrays, and branching.",
     "author": "Maus-Tec Electronics",
     "license": "MIT",
     "repository": "https://github.com/maustec/eom-plugins",
@@ -17,13 +17,14 @@
     },
     "functions": {
         "forward": {
+            "args": [ "from", "cmdlen" ],
             "vars": {
                 "k": 0,
                 "h": "",
                 "pos": 0
             },
             "actions": [
-                { "set": { "pos": "$from" } },
+                { "set": [ "$pos", "$from" ] },
                 {
                     "while": {
                         "lt": [ "$pos", "$cmdlen" ],
@@ -48,13 +49,14 @@
             ]
         },
         "backward": {
+            "args": [ "from" ],
             "vars": {
                 "k": 0,
                 "h": "",
                 "pos": 0
             },
             "actions": [
-                { "set": { "pos": "$from" } },
+                { "set": [ "$pos", "$from" ] },
                 {
                     "while": {
                         "gt": [ "$pos", 0 ],
@@ -128,7 +130,7 @@
                                 "if": {
                                     "eq": [ "$c", "," ],
                                     "then": [
-                                        { "set": { "val": 0 } }
+                                        { "set": [ "$val", 0 ] }
                                     ]
                                 }
                             },
@@ -142,7 +144,7 @@
                                                 "eq": [ "$val", 0 ],
                                                 "then": [
                                                     {
-                                                        "@forward": { "from": "$i", "cmdlen": "$len" },
+                                                        "@forward": [ "$i", "$len" ],
                                                         "to": "$i"
                                                     }
                                                 ]
@@ -161,7 +163,7 @@
                                                 "neq": [ "$val", 0 ],
                                                 "then": [
                                                     {
-                                                        "@backward": { "from": "$i" },
+                                                        "@backward": "$i",
                                                         "to": "$i"
                                                     },
                                                     { "dec": "$i" }
@@ -180,8 +182,10 @@
     },
     "events": {
         "mode_set": [
-            { "set": { "cmd": "++++++++[>+++++<-]>++." } },
-            "@interpret",
+            { "set": [ "$cmd", "++++++++[>+++++<-]>++." ] },
+            { "setbyte": [ "$tape", 0, 0 ] },
+            { "setbyte": [ "$tape", 1, 0 ] },
+            { "@interpret": [] },
             { "log": "brainfuck: done" }
         ]
     }
