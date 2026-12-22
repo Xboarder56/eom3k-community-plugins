@@ -16,11 +16,16 @@ by hand:
   warning    from the plugin's listing.json, what a user must know before installing it
   warning_id   its number, which is in the file too (compact_plugins.py)
 
+device.txt says the same for the device's own Update Plugins, which reads it a line at a time (the
+firmware's include/util/plugin_list.h): a first line "eom-plugins 1", then for each plugin its name,
+version, firmware, size, crc32 (8 hex digits), warning_id and permissions (a JSON array), with tabs
+between them, and a last line "end <how many>".
+
 listing.json stands next to plugin.mtp and has exactly two members: "list" (false: a test plugin that
 is not offered) and "warning" (a text, "" if there is nothing to warn of). A plugin without one fails
 the build, so that nobody forgets to say "Untested on real hardware".
 
-check: the folder holds index.json and exactly the files it names, each with the size and checksums it
+check: the folder holds index.json, the device.txt that belongs to it, and exactly the files it names, each with the size and checksums it
 says, and nothing else. CI runs it on what it is about to publish: this is all that may go on the
 site. build ends with the same check.
 
@@ -41,7 +46,7 @@ FORMAT = 1
 LIST_MAX_BYTES = 65536
 LIST_MAX_PLUGINS = 100
 TEXT_MAX = 300
-VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
+VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 FOLDER = re.compile(r"(drivers|features)/[A-Za-z0-9_-]+")
 GROUPS = ["Bluetooth toys", "Other hardware", "Features"]
 
@@ -142,6 +147,23 @@ def entry_for(folder, doc, data, warning, manifests):
     }
 
 
+# The device's limits: a line, and a plugin's version and permissions (include/util/plugin_list.h and
+# transfer.h in the firmware repository).
+LINE_MAX = 400
+VERSION_MAX = 23
+PERMISSIONS_MAX = 255
+PERMISSION = re.compile(r"[a-z_]+:(?:[a-z_]+|\*)")
+
+
+def device_list(plugins):
+    """The text of device.txt."""
+    lines = ["eom-plugins 1"]
+    for p in plugins:
+        permissions = json.dumps(p["permissions"], separators=(",", ":"))
+        lines.append("\t".join([p["name"], p["version"], p["firmware"], str(p["size"]), f"{p['crc32']:08x}", p["warning_id"], permissions]))
+    return "\n".join(lines + [f"end {len(plugins)}"]) + "\n"
+
+
 def entry_problems(p):
     """What the page would refuse in one entry (or show badly)."""
     out = []
@@ -156,8 +178,8 @@ def entry_problems(p):
     if p["file"] != p["name"] + ".json":
         out.append('"file" is not the name with .json')
     for key in ("version", "firmware"):
-        if not re.fullmatch(VERSION, p[key]):
-            out.append(f'"{key}" {p[key]!r} is not a version (1.2.3, or 1.2.3-rc.1)')
+        if not re.fullmatch(VERSION, p[key]) or len(p[key]) > VERSION_MAX:
+            out.append(f'"{key}" {p[key]!r} is not a version (1.2.3, or 1.2.3-rc.1) of at most {VERSION_MAX} characters')
     if p["group"] not in GROUPS:
         out.append(f'"group" is none of {GROUPS}')
     if not FOLDER.fullmatch(p["path"]):
@@ -165,8 +187,10 @@ def entry_problems(p):
     if p["warning_id"] != compact_plugins.warning_id(p["warning"]):
         out.append('"warning_id" is not the number of "warning"')
     perms = p.get("permissions")
-    if not isinstance(perms, list) or not all(isinstance(x, str) for x in perms):
-        out.append('"permissions" is not a list of texts')
+    if not isinstance(perms, list) or not all(isinstance(x, str) and PERMISSION.fullmatch(x) for x in perms):
+        out.append('"permissions" is not a list of permissions, such as "net:http" or "ui:*"')
+    elif len(json.dumps(perms, separators=(",", ":"))) > PERMISSIONS_MAX:
+        out.append('"permissions" are too many for the device')
     for key, most in (("size", compact_plugins.INSTALL_MAX), ("crc32", 0xFFFFFFFF)):
         if type(p.get(key)) is not int or not (key == "crc32" or p[key] > 0) or not 0 <= p[key] <= most:
             out.append(f'"{key}" is out of range')
@@ -191,7 +215,7 @@ def check(folder):
     if not 0 < len(plugins) <= LIST_MAX_PLUGINS:
         problems.append(f"{len(plugins)} plugins: at least 1, at most {LIST_MAX_PLUGINS}")
 
-    expected = {"index.json"}
+    expected = {"index.json", "device.txt"}
     for p in plugins:
         bad = entry_problems(p)
         name = p.get("name")
@@ -216,6 +240,13 @@ def check(folder):
                 except ListError as e:
                     bad.append(f"its file: {e}")
         problems += [f"{name}: {b}" for b in bad]
+    if not problems:
+        text = device_list(plugins)
+        path = folder / "device.txt"
+        if not path.is_file() or path.is_symlink() or path.read_bytes() != text.encode("ascii"):
+            problems.append("device.txt is not the one that belongs to index.json")
+        if any(len(line) > LINE_MAX for line in text.splitlines()):
+            problems.append("device.txt has a line too long for the device")
     extra = {str(f.relative_to(folder)) for f in folder.rglob("*") if not f.is_dir() or f.is_symlink()} - expected
     problems += [f"{f}: does not belong on the site" for f in sorted(extra)]
     if problems:
@@ -254,6 +285,7 @@ def build(root, out):
         (out / name).write_bytes(data)
     index = {"format": FORMAT, "plugins": plugins}
     (out / "index.json").write_text(json.dumps(index, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / "device.txt").write_bytes(device_list(plugins).encode("ascii"))
     return check(out)
 
 

@@ -62,6 +62,10 @@ Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runti
 not go online), shows for each plugin what it needs and what to know before installing it, and puts
 the one you pick on the device. A plugin that needs newer firmware than yours is not offered.
 
+Later versions: **Update** or **Update all** at the same place, or **Update > Update Plugins** on the
+device itself. A plugin that was installed before 2.1.3 and comes with a warning is updated on the web page
+the first time, which shows the warning.
+
 **With a file.** Download the plugin's `.json` from the **Download** column above. Those files are rebuilt from
 `main` on every change and kept in the
 [Latest plugin downloads](https://github.com/Xboarder56/eom3k-community-plugins/releases/tag/plugins-latest)
@@ -123,8 +127,8 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 
 ### Getting it into the list
 
-The list on the device's web page is made by CI from the built plugins on every push to `main`
-([`tools/plugin_index.py`](tools/plugin_index.py)): nobody edits it. Once your pull request is merged,
+The list on the device's web page, and the one its own Update Plugins reads, are made by CI from the built plugins on every push to `main`
+([`tools/plugin_index.py`](tools/plugin_index.py)): nobody edits them. Once your pull request is merged,
 your plugin is in it a few minutes later. What it shows comes from your plugin:
 
 - **Name, version, description, author, permissions:** from the `@` lines of `plugin.mtp`. Raise
@@ -177,6 +181,10 @@ files it names go on that site, each checked against its size, CRC-32 and SHA-25
 `description`, `author`, `warning`, `warning_id` (its CRC-32, also in the file), `firmware` (the oldest it runs on), `permissions`, `size`, `crc32`
 (as `pluginInstall` takes it), `sha256`, `file` (next to the list) and `path` (the folder in this
 repository). A change that an older firmware's page could not read needs a new `format`.
+
+`device.txt`, next to it, says the same in a few bytes for the device itself (Update > Update Plugins
+on its screen, firmware 2.1.3 and later). `tools/plugin_index.py` writes both; its first lines describe the
+format.
 
 ## License
 

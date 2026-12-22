@@ -69,6 +69,23 @@ class Repo(unittest.TestCase):
         self.assertEqual(len(data), p["size"])
         self.assertNotIn(b"\n", data)
 
+    def test_device_list(self):
+        self.add("drivers/toy", plugin(), '{"list": true, "warning": "Hot."}')
+        self.add("features/calm", plugin(name="calm", type="feature", version="0.1.0-rc.1", permissions=[]))
+        toy, calm = self.build()
+        self.assertEqual((self.out / "device.txt").read_text(), "eom-plugins 1\n"
+            f"toy\t1.2.0\t2.0.2\t{toy['size']}\t{toy['crc32']:08x}\t{toy['warning_id']}\t[\"ble:write\"]\n"
+            f"calm\t0.1.0-rc.1\t2.0.2\t{calm['size']}\t{calm['crc32']:08x}\t\t[]\nend 2\n")
+
+    def test_check_device_list(self):
+        self.site()
+        good = (self.out / "device.txt").read_text()
+        for text in (good.replace("1.2.0", "1.3.0"), good[:-6], good + "\n", ""):
+            (self.out / "device.txt").write_text(text)
+            self.refused("device.txt is not the one")
+        (self.out / "device.txt").unlink()
+        self.refused("device.txt is not the one")
+
     def test_crc32_is_the_common_one(self):
         # pluginInstall's CRC-32 of "123456789" is 0xCBF43926 (zlib's): the list uses the same.
         self.assertEqual(pi.zlib.crc32(b"123456789"), 0xCBF43926)
@@ -141,7 +158,7 @@ class Repo(unittest.TestCase):
         self.refused('"warning_id"')
 
     def test_bad_texts(self):
-        for more in ({"version": "1.2"}, {"version": None}, {"description": "two\nlines"}, {"description": "‮evil"}, {"description": "x" * 301}, {"platforms": ["@eom"]}, {"platforms": None}):
+        for more in ({"version": "1.2"}, {"version": None}, {"version": "1.2.3-"}, {"version": "1.2.3-a..b"}, {"version": "1.2.3-12345678901234567890"}, {"permissions": ["net"]}, {"permissions": ["a:\tb"]}, {"permissions": ["a:b"] * 60}, {"description": "two\nlines"}, {"description": "‮evil"}, {"description": "x" * 301}, {"platforms": ["@eom"]}, {"platforms": None}):
             with self.subTest(more):
                 self.setUp()
                 self.add("drivers/toy", plugin(**more))
