@@ -9,6 +9,7 @@ deftest for PostOrgasmTorture do
   mock release_motor_control = () -> 0
   mock set_motor_speed = (int speed) -> 0
   mock get_output_mode = () -> "plugin"
+  mock get_system_config = (string key) -> "200"
   mock millis = () -> 0
 
   describe "auto-edging start" do
@@ -54,7 +55,9 @@ deftest for PostOrgasmTorture do
 
       assert $state == 2
       expect request_motor_control called
-      expect set_motor_speed called with 255
+      expect get_system_config called with "motor_max_speed"
+      assert $top_speed == 200
+      expect set_motor_speed called == 1 times
       expect set_led_color called with 0, 255, 0
     end
   end
@@ -97,7 +100,7 @@ deftest for PostOrgasmTorture do
         bool enabled = true
         int auto_edging_minutes = 1
         int post_orgasm_seconds = 1
-        int ramp_down_step = 200
+        int ramp_down_step = 150
         bool lock_during_post_orgasm = true
       end
 
@@ -115,7 +118,7 @@ deftest for PostOrgasmTorture do
       assert $state == 4
 
       emit :tick
-      assert $ramp_speed == 55
+      assert $ramp_speed == 50
       expect set_motor_speed called == 2 times
       emit :tick
       expect set_motor_speed called with 0
@@ -133,6 +136,102 @@ deftest for PostOrgasmTorture do
 
       emit :tick
       expect release_motor_control called == 1 times
+    end
+  end
+
+  describe "Motor Max Speed" do
+    test "is read digit by digit, one digit too" do
+      mock get_system_config = (string key) -> "255"
+      call read_max()
+      assert result == 255
+      mock get_system_config = (string key) -> "9"
+      call read_max()
+      assert result == 9
+      mock get_system_config = (string key) -> "0"
+      call read_max()
+      assert result == 0
+    end
+
+    test "anything else is not a speed" do
+      mock get_system_config = (string key) -> ""
+      call read_max()
+      assert result == -1
+      mock get_system_config = (string key) -> "256"
+      call read_max()
+      assert result == -1
+      mock get_system_config = (string key) -> "1000"
+      call read_max()
+      assert result == -1
+      mock get_system_config = (string key) -> "-5"
+      call read_max()
+      assert result == -1
+      mock get_system_config = (string key) -> "1x"
+      call read_max()
+      assert result == -1
+    end
+
+    test "not readable at the start of the finish phase: the motor is not taken" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+      end
+
+      mock get_system_config = (string key) -> ""
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+      assert $state == 0
+      expect request_motor_control not called
+      expect set_motor_speed not called
+      expect notify called with "post-orgasm-torture: Motor Max Speed not readable, ended"
+    end
+
+    test "a change is followed in the finish and hold phases, a bad read is not" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int post_orgasm_seconds = 10
+      end
+
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+      expect set_motor_speed called == 1 times
+
+      mock get_system_config = (string key) -> "80"
+      mock millis = () -> 60249
+      emit :tick
+      assert $top_speed == 200
+      mock millis = () -> 60250
+      emit :tick
+      assert $top_speed == 80
+      expect set_motor_speed called == 2 times
+
+      mock get_system_config = (string key) -> ""
+      mock millis = () -> 61000
+      emit :tick
+      assert $top_speed == 80
+      expect set_motor_speed called == 2 times
+
+      emit :orgasm_start
+      mock get_system_config = (string key) -> "120"
+      mock millis = () -> 62000
+      emit :tick
+      assert $top_speed == 120
+      expect set_motor_speed called == 3 times
+
+      # The ramp starts from there, and a lower setting pulls it down.
+      mock millis = () -> 72000
+      emit :tick
+      assert $ramp_speed == 120
+      mock get_system_config = (string key) -> "60"
+      mock millis = () -> 72300
+      emit :tick
+      assert $ramp_speed == 55
+      mock get_system_config = (string key) -> "255"
+      mock millis = () -> 72600
+      emit :tick
+      assert $ramp_speed == 50
     end
   end
 
