@@ -740,7 +740,7 @@
       "name": "get_motor_speed",
       "module": "motor",
       "permission": "motor:read",
-      "description": "Read the current commanded motor speed.",
+      "description": "Read the current commanded motor speed. In automatic mode, with set_motor_scale applied.",
       "returns": {
         "type": "int",
         "description": "Current motor speed (0-255)"
@@ -788,6 +788,32 @@
       ],
       "returns": {
         "type": "void"
+      }
+    },
+    {
+      "name": "set_motor_scale",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Lower the motor speed of automatic mode for the rest of the session: every speed it works out is scaled by this percentage on its way to the motor, toys and accessories. It can only lower. The ramp, the arousal limit, stops and cooldown stay as they are, and the motor is not taken below Motor Min Speed, except by 0, which turns it off. Not applied in manual or plugin mode. Back to 100 in manual mode, after every stop, and when this plugin is turned off, removed or replaced, or its toy disconnects. The last plugin to set it counts. Does nothing, with no error, in manual mode: set it from \"mode_set\" 1 or later. Since 2.1.3.",
+      "args": [
+        {
+          "name": "percent",
+          "type": "int",
+          "description": "Percentage, clamped to 0-100; 100 is no change"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "get_motor_scale",
+      "module": "motor",
+      "permission": "motor:read",
+      "description": "Read the speed scale of automatic mode in use, whichever plugin set it. Since 2.1.3.",
+      "returns": {
+        "type": "int",
+        "description": "Percentage (0-100), 100 when none is set"
       }
     },
     {
