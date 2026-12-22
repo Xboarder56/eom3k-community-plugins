@@ -42,7 +42,7 @@ These do not use Bluetooth.
 |---|---|---|---|---|
 | [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
 | [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
-| [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 250 BPM) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve. Unofficial, not connected with SeriousKit. **Untested on real hardware**: read its README first | 2.1.3+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
+| [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 1000 BPM; many valves will not follow the fast ones) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve. Unofficial, not connected with SeriousKit. **Untested on real hardware**: read its README first | 2.2.0+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
 
 ### Features (`features/`)
 
@@ -113,7 +113,7 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
   `features/`.
 - `@platforms` says which firmware a plugin runs on. Plugins that use functions added by the
   community firmware point at a manifest in [`api/`](api) (for example
-  `file:../../api/eom3k-2.1.0-rc.7.json`; the newest is `eom3k-2.1.3.json`); the firmware's
+  `file:../../api/eom3k-2.1.0-rc.7.json`; the newest is `eom3k-2.2.0.json`); the firmware's
   [plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md)
   describes those functions, and lists the traps of the plugin language.
 - Put tests under the plugin's `tests/` folder and keep them passing. Every push and pull request
