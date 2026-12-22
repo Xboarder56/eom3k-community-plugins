@@ -124,14 +124,14 @@ class Repo(unittest.TestCase):
     def test_a_member_twice(self):
         # The device reads the first "permissions", whatever its letter case; most readers the last.
         text = json.dumps(plugin(permissions=["ble:write"]))
-        for more in ('"permissions": ["net:http"]', '"Permissions": ["net:http"]', '"\\u0070ermissions": ["net:http"]', '"Version": "9.9.9"', '"note": 1, "note": 2', '"config": {"a": {"x": 1, "x": 2}}'):
+        for more in ('"permissions": ["net:http"]', '"Permissions": ["net:http"]', '"\\u0070ermissions": ["net:http"]', '"permissions\\u0000z": ["net:http"]', '"Version": "9.9.9"', '"note": 1, "note": 2', '"config": {"a": {"x": 1, "x": 2}}'):
             for where in ("first", "last"):
                 with self.subTest(more, where=where):
                     self.setUp()
                     self.add("drivers/toy", plugin())
                     both = "{" + more + ", " + text[1:] if where == "first" else text[:-1] + ", " + more + "}"
                     (self.root / "drivers/toy/dist/plugin.json").write_text(both)
-                    self.fails("twice|capitals")
+                    self.fails("twice|other names")
         # Harmless: inside another member.
         self.setUp()
         self.add("drivers/toy", plugin(config={"permissions": {"type": "bool", "default": True}, "Name": {"type": "int", "default": 1}}))
@@ -142,7 +142,7 @@ class Repo(unittest.TestCase):
         data = (self.out / "toy.json").read_bytes()[:-1] + b',"Permissions":["net:http"]}'
         (self.out / "toy.json").write_bytes(data)
         self.edit(size=len(data), crc32=pi.zlib.crc32(data), sha256=pi.hashlib.sha256(data).hexdigest())
-        self.refused("its file: members with capitals")
+        self.refused("its file: members with other names")
 
     def test_warning_number(self):
         self.add("drivers/toy", plugin(warning_id="ffffffff"), '{"list": true, "warning": "Untested on real hardware."}')

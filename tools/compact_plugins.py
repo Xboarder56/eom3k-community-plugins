@@ -40,16 +40,16 @@ def _once(pairs):
 def parse_plugin(text):
     """The plugin.json, read so that there is only one way to read it. With the same member twice, the
     device takes the first and most readers of JSON the last; at the top level the device also
-    ignores letter case."""
+    ignores letter case, and ends a name at a NUL. So the names there are small letters and "_"."""
     try:
         doc = json.loads(text, object_pairs_hook=_once)
     except ValueError as e:
         raise PluginError(f"not valid JSON: {e}") from None
     if not isinstance(doc, dict):
         raise PluginError("not a JSON object")
-    odd = [k for k in doc if k != k.lower()]
+    odd = [k for k in doc if not re.fullmatch(r"[a-z_]+", k)]
     if odd:
-        raise PluginError(f"members with capitals: {odd}")
+        raise PluginError(f"members with other names than small letters and _: {odd}")
     return doc
 
 
