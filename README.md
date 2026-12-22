@@ -57,8 +57,8 @@ Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runti
 
 ## Installing a plugin
 
-**Community firmware 2.1.3 or newer: from the device's web page.** Open **Plugins**, then **Browse
-plugins**. Your browser gets the list from this repository's site on GitHub (the device itself does
+**Community firmware 2.1.3 or newer: from the device's web page.** Open **Plugins** and tap **Show** at
+**Browse plugins**. Your browser gets the list from this repository's site on GitHub (the device itself does
 not go online), shows for each plugin what it needs and what to know before installing it, and puts
 the one you pick on the device. A plugin that needs newer firmware than yours is not offered.
 
@@ -69,7 +69,7 @@ release. They are the compiled plugins with the spacing taken out, so they insta
 Do not use the `plugin.mtp` source: the device only runs the compiled file.
 
 - **Community firmware 2.1.1 or newer:** open the device's web page, go to **Plugins**, then
-  **Install**, and pick the downloaded file. The device loads it without a restart where
+  **Install a file** (**Install** before 2.1.3), and pick the downloaded file. The device loads it without a restart where
   it can. Each plugin's settings are on the same page (2.1.3).
 - **Any firmware, from the SD card:** create `plugins/<plugin-name>/` at the top level of the
   card, put the file in it renamed to `plugin.json`, and restart the device. `<plugin-name>` is
