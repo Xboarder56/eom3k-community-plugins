@@ -89,6 +89,9 @@ a session, it starts with the next automatic session.
   restarts the motor after a stop.
 - **An orgasm during a rest ends the session.** The device goes to manual mode with the motor at
   0 (`Orgasm during the rest: stopped`). The hand-back waits at least a second after the denial.
+- **With Detection Mode Series and Series Gate on, an orgasm that begins more than 15 s into a rest
+  is not noticed,** because Series Gate needs the motor to have run in the last 15 s. The session then
+  goes on after the rest. Press STOP yourself, or turn Series Gate off (Orgasm Detection settings).
 - **Turning the plugin off during a rest is a stop:** the device goes to manual mode with the motor
   at 0. Press automatic to go on.
 - **Turning it off during a lowered round** puts the speed back to 100 % at once, so the motor speeds
