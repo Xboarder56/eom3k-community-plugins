@@ -1,6 +1,6 @@
-# Tests for the Breathing Room feature plugin
+# Tests for the Dynamic Round Limits feature plugin
 
-deftest for BreathingRoom do
+deftest for DynamicRoundLimits do
   mock millis = () -> 0
   mock get_arousal = () -> 0
   mock get_arousal_threshold = () -> 172
@@ -10,6 +10,7 @@ deftest for BreathingRoom do
   mock release_motor_control = () -> 0
   mock set_motor_speed = (int speed) -> 0
   mock start_automatic_control = () -> 1
+  mock set_motor_scale = (int percent) -> 0
   mock notify = (string text) -> 0
 
   describe "safety defaults" do
@@ -25,8 +26,9 @@ deftest for BreathingRoom do
       expect start_automatic_control not called
       expect release_motor_control not called
       expect notify not called
+      expect set_motor_scale not called
       assert $resting == 0
-      assert $rests == 0
+      assert $acts == 0
     end
 
     test "ignores a denial outside an automatic session" do
@@ -54,7 +56,7 @@ deftest for BreathingRoom do
       mock millis = () -> 94000
       emit :orgasm_denial with 200
       assert $last_round_s == 84
-      expect notify called with "Short round 84 s: resting 60 s"
+      expect notify called with "Short round 84 s: rest 60 s, next round 85 %"
     end
 
     test "a round that starts at motor 0 starts when the motor turns on" do
@@ -97,7 +99,7 @@ deftest for BreathingRoom do
       mock millis = () -> 252000
       emit :orgasm_denial with 200
       assert $last_round_s == 97
-      expect notify called with "Short round 97 s: resting 60 s"
+      expect notify called with "Short round 97 s: rest 60 s, next round 85 %"
       assert $resting == 1
     end
 
@@ -128,10 +130,10 @@ deftest for BreathingRoom do
       emit :orgasm_denial with 200
       expect request_motor_control called
       expect set_motor_speed called with 0
-      expect notify called with "Short round 84 s: resting 60 s"
+      expect notify called with "Short round 84 s: rest 60 s, next round 85 %"
       assert $resting == 1
       assert $rest_until_s == 144
-      assert $rests == 1
+      assert $acts == 1
     end
 
     test "a round at or above Short Round gets the normal cooldown" do
@@ -144,6 +146,7 @@ deftest for BreathingRoom do
       emit :tick with 101000
       expect request_motor_control not called
       expect set_motor_speed not called
+      expect set_motor_scale not called
       expect notify not called
       assert $resting == 0
     end
@@ -214,13 +217,13 @@ deftest for BreathingRoom do
       assert $round_start_s == 145
       assert $resting == 0
       assert $session == 1
-      assert $rests == 1
+      assert $acts == 1
     end
 
-    test "Max Rests caps the rests in a session" do
+    test "Max Actions caps the short rounds acted on" do
       config do
         bool enabled = true
-        int max_rests = 1
+        int max_acts = 1
       end
       emit :mode_set with 1
       mock millis = () -> 84000
@@ -240,6 +243,122 @@ deftest for BreathingRoom do
       emit :orgasm_denial with 200
       expect request_motor_control called 2 times
       assert $resting == 1
+    end
+  end
+
+  describe "speed" do
+    test "each short round lowers the speed by the step, down to the floor" do
+      config do
+        bool enabled = true
+        bool do_rest = false
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called with 85
+      expect notify called with "Short round 84 s, next round 85 %"
+      expect request_motor_control not called
+      assert $scale == 85
+      mock millis = () -> 160000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called with 70
+      mock millis = () -> 230000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called with 55
+      mock millis = () -> 290000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called with 50
+      assert $scale == 50
+      # At the floor: no more calls, the message shows the floor.
+      mock millis = () -> 350000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called 4 times
+      expect notify called with "Short round 60 s, next round 50 %"
+    end
+
+    test "a long round leaves the speed as it is, never raising it" do
+      config do
+        bool enabled = true
+        bool do_rest = false
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      mock millis = () -> 300000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called 1 times
+      assert $scale == 85
+    end
+
+    test "a floor above the current speed never raises it" do
+      config do
+        bool enabled = true
+        bool do_rest = false
+        int speed_step = 40
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      assert $scale == 60
+      config do
+        bool enabled = true
+        bool do_rest = false
+        int speed_step = 40
+        int speed_floor = 90
+      end
+      mock millis = () -> 150000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called 1 times
+      assert $scale == 60
+    end
+
+    test "rest only leaves the speed alone" do
+      config do
+        bool enabled = true
+        bool do_speed = false
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      expect set_motor_scale not called
+      expect notify called with "Short round 84 s: rest 60 s"
+      assert $resting == 1
+    end
+
+    test "turning the plugin off puts the speed back to 100" do
+      config do
+        bool enabled = true
+        bool do_rest = false
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      config do
+        bool enabled = false
+      end
+      emit :tick with 85000
+      expect set_motor_scale called with 100
+      assert $scale == 100
+      emit :tick with 86000
+      expect set_motor_scale called 2 times
+    end
+
+    test "the session end forgets the scale, the next session starts at 100" do
+      config do
+        bool enabled = true
+        bool do_rest = false
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :mode_set with 0
+      assert $scale == 100
+      mock millis = () -> 100000
+      emit :mode_set with 1
+      mock millis = () -> 184000
+      emit :orgasm_denial with 200
+      expect set_motor_scale called with 85
+      expect set_motor_scale called 2 times
     end
   end
 

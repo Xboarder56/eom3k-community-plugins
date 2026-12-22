@@ -1,23 +1,29 @@
-# Breathing Room: feature plugin for EOM3K (community firmware 2.1.0-rc.7 or newer)
+# Dynamic Round Limits: feature plugin for EOM3K (community firmware 2.1.3 or newer)
 #
 # When the rounds of an automatic edging session get short, the next edge is coming quickly. After
-# a denial that ended a short round, Breathing Room keeps the motor off for a long rest before the
-# next round, then waits until arousal has fallen well below the limit.
+# a denial that ended a short round, Dynamic Round Limits takes a long rest with the motor off,
+# lowers the top speed of the rounds that follow, or both.
 #
 # How it works:
 # - A round runs from the moment the motor starts in automatic mode (the session start, the end of
 #   a normal cooldown, or the end of one of this plugin's rests) to the denial. The firmware's
 #   cooldown is not part of it.
-# - After a denial, if the round was shorter than "Short Round s", the plugin takes the motor
-#   (request_motor_control), writes speed 0 and rests for "Rest s". Then it waits until arousal is
-#   at or below "Resume Level %" of the Arousal Limit and hands the device back to automatic mode
-#   (start_automatic_control), which restarts the vibration mode from its start speed, as after a
-#   normal cooldown.
-# - Rounds at or above Short Round get the normal cooldown: the plugin does nothing.
-# - "Max Rests" caps the rests per session (0 = no cap). Everything is for this session only.
+# - After a denial, if the round was shorter than "Short Round s":
+#   - "Long Rest": the plugin takes the motor (request_motor_control), writes speed 0 and rests for
+#     "Rest s". Then it waits until arousal is at or below "Resume Level %" of the Arousal Limit
+#     and hands the device back to automatic mode (start_automatic_control), which restarts the
+#     vibration mode from its start speed, as after a normal cooldown.
+#   - "Lower Speed": automatic mode's motor speed is scaled down by "Speed Step %" more
+#     (set_motor_scale), never below "Lowest Speed %". It is never raised again in the session.
+#     The ramp keeps its timing with a lower ceiling, and the firmware still stops at the limit.
+# - Rounds at or above Short Round: the plugin does nothing (normal cooldown, speed unchanged).
+# - "Max Actions" caps the short rounds acted on per session (0 = no cap). Everything is for this
+#   session only: the firmware puts the speed back to 100 % in manual mode, after a STOP and when
+#   the plugin is unloaded; the plugin does so itself when it is turned off.
 #
 # Safety:
-# - Off by default. It only ever keeps the motor off for longer: the only speed it writes is 0.
+# - Off by default. It only ever reduces stimulation: the only motor speed it writes is 0, and it
+#   only ever lowers the speed scale.
 # - While a plugin holds the motor the firmware's limit stop and Motor Max do not apply. That does
 #   not matter here (the motor is at 0), but it is why the plugin never runs the motor itself.
 # - STOP, a user stop or manual mode end the rest and the session (the plugin hears mode 0), and
@@ -25,33 +31,37 @@
 #   restarts the motor after a stop.
 # - An orgasm report during a rest ends the session: the device goes to manual with the motor at 0.
 #   The motor is handed back at least a second after the rest began, never from the orgasm_denial
-#   or orgasm_start handler: a release there can leave the motor running in manual mode at the
+#   or orgasm_start handler: a release there could leave the motor running in manual mode at the
 #   speed it had at the edge on firmware before 2.1.3.
-# - Turning the plugin off during a rest returns to automatic mode on the next tick.
+# - Turning the plugin off during a rest returns to automatic mode on the next tick, and turning it
+#   off puts the speed scale back to 100 %.
 # - Times are in whole seconds (plugin numbers are 32-bit floats). When the uptime clock wraps
 #   round, the round counts as long and a running rest goes on to the resume-level wait.
 #
 # Author: Xboarder56
 # License: MIT
 #
-defplugin BreathingRoom do
-  @display_name "Breathing Room"
+defplugin DynamicRoundLimits do
+  @display_name "Dynamic Round Limits"
   @version      "0.1.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
-  @description  "A long rest after a short round, before the next edge comes too quickly"
+  @description  "After a short round, a long rest and a lower top speed for the next rounds"
   @author       "Xboarder56"
   @license      "MIT"
   @repository   "https://github.com/Xboarder56/eom-plugins"
-  @platforms    ["file:../../api/eom3k-2.1.0-rc.7.json"]
+  @platforms    ["file:../../api/eom3k-2.1.3.json"]
   @permissions  ["motor:read", "motor:write", "arousal:read", "ui:notify"]
 
   config do
-    # Enable Breathing Room
+    # Enable Round Limits
     bool enabled = false
 
     # Short Round s
     int short_round_s = 100, min: 30, max: 600
+
+    # Long Rest
+    bool do_rest = true
 
     # Rest s
     int rest_s = 60, min: 10, max: 300
@@ -59,8 +69,17 @@ defplugin BreathingRoom do
     # Resume Level %
     int resume_pct = 50, min: 5, max: 100
 
-    # Max Rests (0=no cap)
-    int max_rests = 0, min: 0, max: 50
+    # Lower Speed
+    bool do_speed = true
+
+    # Speed Step %
+    int speed_step = 15, min: 1, max: 50
+
+    # Lowest Speed %
+    int speed_floor = 50, min: 10, max: 100
+
+    # Max Actions (0=no cap)
+    int max_acts = 0, min: 0, max: 50
 
     # Show Messages
     bool show_toasts = true
@@ -82,8 +101,10 @@ defplugin BreathingRoom do
     int rest_start_s = 0
     int rest_len_s = 0
     int rest_until_s = 0
-    # Rests taken in this session
-    int rests = 0
+    # Short rounds acted on in this session
+    int acts = 0
+    # Speed scale this plugin has set, percent (100 = no change)
+    int scale = 100
   end
 
   # 1 while the device is in plugin mode (this plugin's rest), 0 after a stop or a mode change.
@@ -92,28 +113,56 @@ defplugin BreathingRoom do
     return 0
   end
 
-  # Take the motor and start a rest after a round of `len` seconds.
-  def start_rest(int now, int len) do
+  # Act on a short round of `len` seconds: lower the speed and/or take the motor for a rest.
+  # Returns the message for the toast.
+  def act(int now, int len) do
     int v
-
-    request_motor_control()
-    # Refused (a firmware update running): no rest.
-    return 0 if holding() == 0
-    set_motor_speed(0)
+    string msg
 
     # Globals are assigned from a local inside `def` (see opensmarttimer-lock's runtime notes).
-    v = $rests + 1
-    $rests = v
-    v = config.rest_s
-    $rest_len_s = v
-    v = now + v
-    $rest_until_s = v
-    $resting = 1
-    $restart = 0
-    $rest_start_s = now
-    if config.show_toasts do
-      notify(concat("Short round ", to_string(len), " s: resting ", to_string(config.rest_s), " s"))
+    v = $acts + 1
+    $acts = v
+    msg = concat("Short round ", to_string(len), " s")
+
+    if config.do_rest do
+      request_motor_control()
+      # Refused (a firmware update running): no rest.
+      if holding() == 1 do
+        set_motor_speed(0)
+        v = config.rest_s
+        $rest_len_s = v
+        v = now + v
+        $rest_until_s = v
+        $resting = 1
+        $restart = 0
+        $rest_start_s = now
+        msg = concat(msg, ": rest ", to_string(config.rest_s), " s")
+      end
     end
+
+    if config.do_speed do
+      # Only ever lower: a step down from the current scale, not below the floor.
+      v = round($scale - config.speed_step)
+      if v < config.speed_floor do
+        v = config.speed_floor
+      end
+      if v < $scale do
+        set_motor_scale(v)
+        $scale = v
+      end
+      msg = concat(msg, ", next round ", to_string($scale), " %")
+    end
+
+    return msg
+  end
+
+  # Put the speed scale back to 100 % (the plugin was turned off).
+  def unscale() do
+    int full
+
+    full = 100
+    set_motor_scale(full)
+    $scale = full
     return 0
   end
 
@@ -168,7 +217,9 @@ defplugin BreathingRoom do
       $session = 0
       $resting = 0
       $restart = 0
-      $rests = 0
+      $acts = 0
+      # The firmware puts the scale back to 100 % in manual mode and after a STOP.
+      $scale = 100
     end
 
     if mode == 1 do
@@ -186,6 +237,7 @@ defplugin BreathingRoom do
   on :orgasm_denial do
     int now
     int len
+    string msg
 
     return 0 if $session == 0
     return 0 if $resting > 0
@@ -206,9 +258,12 @@ defplugin BreathingRoom do
 
     return 0 unless config.enabled
     return 0 if len >= config.short_round_s
-    return 0 if config.max_rests > 0 and $rests >= config.max_rests
+    return 0 if config.max_acts > 0 and $acts >= config.max_acts
 
-    start_rest(now, len)
+    msg = act(now, len)
+    if config.show_toasts do
+      notify(msg)
+    end
   end
 
   on :orgasm_start do
@@ -235,6 +290,13 @@ defplugin BreathingRoom do
       if $restart == 2 and speed > 0 do
         $restart = 0
         $round_start_s = now
+      end
+    end
+
+    # Turned off: the firmware cannot know, so the plugin puts the speed back itself.
+    if $scale < 100 do
+      unless config.enabled do
+        unscale()
       end
     end
 
