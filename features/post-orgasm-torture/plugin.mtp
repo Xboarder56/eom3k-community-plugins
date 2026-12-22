@@ -5,13 +5,16 @@
 #
 #   1. Auto-Edging   — waits out `auto_edging_minutes` while the device's own
 #                       built-in automatic edging runs unmodified.
-#   2. Permit-Orgasm — claims exclusive motor control, goes to full speed,
+#   2. Permit-Orgasm — claims exclusive motor control, goes to Motor Max Speed,
 #                       and waits for the firmware's own orgasm detector
 #                       (orgasm_start event) to fire, for `max_finish_minutes`
 #                       at most. If none is detected by then, the motor stops
 #                       and the session is over.
-#   3. Post-Orgasm   — holds full speed for `post_orgasm_seconds`, then ramps
+#   3. Post-Orgasm   — holds that speed for `post_orgasm_seconds`, then ramps
 #                       back down to 0 and returns control to manual mode.
+#
+# The device does not apply Motor Max Speed to a plugin, so this one reads the setting
+# itself, and follows a change of it during the session.
 #
 # STOP, manual mode, a new automatic session, and turning the plugin off all end
 # the sequence and release the controls this plugin has locked.
@@ -24,7 +27,7 @@
 #
 defplugin PostOrgasmTorture do
   @display_name "Post-Orgasm Torture"
-  @version      "0.2.0"
+  @version      "0.3.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Timed auto-edging session that permits orgasm, then overstimulates for a fixed duration before returning control."
@@ -32,7 +35,7 @@ defplugin PostOrgasmTorture do
   @license      "MIT"
   @repository   "https://github.com/maustec/eom-plugins"
   @platforms    ["eom3k ~> 2.1.0"]
-  @permissions  ["motor:read", "motor:write", "arousal:read", "ui:led", "ui:lock", "ui:notify"]
+  @permissions  ["motor:read", "motor:write", "arousal:read", "ui:led", "ui:lock", "ui:notify", "syscfg:read"]
 
   config do
     # Enable Post-Orgasm Torture
@@ -58,12 +61,15 @@ defplugin PostOrgasmTorture do
   end
 
   globals do
-    # 0 = idle, 1 = auto-edging, 2 = permit-orgasm (full speed, awaiting orgasm_start),
+    # 0 = idle, 1 = auto-edging, 2 = permit-orgasm (top speed, awaiting orgasm_start),
     # 3 = post-orgasm hold, 4 = ramping down, 5 = motor stopped, about to be handed back
     int state = 0
     int phase_start_ms = 0
     # The ramp keeps its own speed, so it always ends, also if something else sets the motor.
     int ramp_speed = 0
+    # Motor Max Speed as last read, and when
+    int top_speed = 0
+    int read_ms = 0
     # 1 while this plugin has the controls locked
     int locked = 0
   end
@@ -93,6 +99,46 @@ defplugin PostOrgasmTorture do
     end
     $state = 0
     unlock()
+  end
+
+  # Motor Max Speed (0-255), or -1 if it cannot be read as one. The device gives it as text, and a
+  # calculation takes text of one digit for its character code ("9" as 57): read digit by digit.
+  def read_max() do
+    string text
+    int n
+    int i
+    int c
+    int value
+
+    text = get_system_config("motor_max_speed")
+    n = strlen(text)
+    return -1 if n < 1 or n > 3
+    i = 0
+    value = 0
+    while i < n do
+      c = charat(text, i)
+      return -1 if c < 48 or c > 57
+      value = value * 10 + c - 48
+      i += 1
+    end
+    return -1 if value > 255
+    return value
+  end
+
+  # Four times a second: 1 if Motor Max Speed has changed (it is then in $top_speed), else 0. A
+  # value that cannot be read leaves the last good one in use.
+  def max_changed() do
+    int at_ms
+    int value
+
+    at_ms = millis()
+    value = at_ms - $read_ms
+    return 0 if value >= 0 and value < 250
+    $read_ms = at_ms
+    value = read_max()
+    return 0 if value < 0 or value == $top_speed
+    $top_speed = value
+    return 1
   end
 
   # Stop the motor; tick hands it back 300 ms later.
@@ -145,6 +191,7 @@ defplugin PostOrgasmTorture do
     int elapsed_ms
     int limit_ms
     int next_speed
+    int top
 
     return 0 if $state == 0
 
@@ -172,6 +219,17 @@ defplugin PostOrgasmTorture do
       limit_ms = config.auto_edging_minutes * 60000
 
       if elapsed_ms >= limit_ms do
+        # Without a Motor Max Speed there is no finish phase: the session is over and the device goes
+        # on edging, with its limit. The state comes first, as a failed read ends this handler.
+        $state = 0
+        top = read_max()
+        if top < 0 do
+          notify("post-orgasm-torture: Motor Max Speed not readable, ended")
+          return 0
+        end
+        $top_speed = top
+        $read_ms = millis()
+
         request_motor_control()
 
         # Refused (a STOP just now, or an update): nothing was started.
@@ -182,7 +240,7 @@ defplugin PostOrgasmTorture do
 
         $state = 2
         $phase_start_ms = millis()
-        set_motor_speed(255)
+        set_motor_speed(top)
         set_led_color(0, 255, 0)
         notify("post-orgasm-torture: orgasm permitted")
 
@@ -199,6 +257,11 @@ defplugin PostOrgasmTorture do
       # Less than 0: the clock of a device that has run for 24 days starts over.
       if elapsed_ms >= limit_ms or elapsed_ms < 0 do
         stop_motor("post-orgasm-torture: time's up, motor stopped")
+        return 0
+      end
+
+      if max_changed() == 1 do
+        set_motor_speed($top_speed)
       end
       return 0
     end
@@ -208,12 +271,24 @@ defplugin PostOrgasmTorture do
 
       if elapsed_ms >= limit_ms or elapsed_ms < 0 do
         $state = 4
-        $ramp_speed = 255
+        $ramp_speed = $top_speed
+        return 0
+      end
+
+      if max_changed() == 1 do
+        set_motor_speed($top_speed)
       end
       return 0
     end
 
     if $state == 4 do
+      # Lowered during the ramp: go on from there. The ramp never goes up.
+      if max_changed() == 1 do
+        if $top_speed < $ramp_speed do
+          $ramp_speed = $top_speed
+        end
+      end
+
       next_speed = $ramp_speed - config.ramp_down_step
 
       if next_speed <= 0 do
