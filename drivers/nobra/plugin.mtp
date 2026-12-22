@@ -14,7 +14,7 @@
 #
 defplugin NobraDriver do
   @display_name "Nobra Driver"
-  @version      "1.0.0"
+  @version      "1.0.1"
   @sdk_version  "~> 1.1.0"
   @type         "ble_driver"
   @description  "BLE driver for Nobra silicone vibrators"
@@ -34,13 +34,13 @@ defplugin NobraDriver do
   end
 
   # Maps a 0-255 speed value to a Nobra command char: 'p' (stop) or 'a'-'o' (1-15).
+  # A speed so low that its level rounds to 0 is a stop too.
   def map_speed(int arg) do
-    return "p" if arg == 0
+    int level
+    level = round(arg * config.max_level / 255)
+    return "p" if level <= 0
 
-    int char_code
-    char_code = 96 + round(arg * config.max_level / 255)
-
-    return chr(char_code)
+    return chr(96 + level)
   end
 
   on :connect do
