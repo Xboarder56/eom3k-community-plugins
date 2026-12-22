@@ -169,5 +169,78 @@ deftest for CoyoteDriver do
       assert $last_str_a == 0
       expect ble_write_no_response called == 4 times
     end
+
+    test "manual mode ends a zap at once, with zero frames" do
+      config do
+        int mode = 3
+        int channel_a_limit = 50
+        int punishment_seconds = 10
+      end
+
+      emit :tick with 200
+      emit :speed_change with 0
+      emit :orgasm_denial with 300
+      emit :tick with 1500
+      assert $last_str_a == 50
+
+      emit :mode_set with 0
+      emit :tick with 1600
+      assert $last_str_a == 0
+      emit :tick with 1700
+      # BF twice, one zap frame, two zero frames
+      expect ble_write_no_response called == 5 times
+      emit :tick with 1800
+      expect ble_write_no_response called == 5 times
+    end
+
+    test "a user's stop ends it too, after speed 0 or before it" do
+      config do
+        int mode = 2
+        int channel_a_limit = 50
+        int punishment_seconds = 10
+      end
+
+      emit :tick with 200
+      emit :orgasm_denial with 300
+      emit :tick with 1500
+      assert $last_str_a == 50
+      emit :user_stop with 0
+      emit :speed_change with 0
+      emit :tick with 1600
+      assert $last_str_a == 0
+
+      emit :orgasm_denial with 300
+      emit :tick with 1700
+      assert $last_str_a == 50
+      emit :speed_change with 0
+      emit :user_stop with 0
+      emit :tick with 1800
+      assert $last_str_a == 0
+    end
+
+    test "automatic and plugin mode do not end it" do
+      config do
+        int mode = 2
+        int channel_a_limit = 50
+      end
+
+      emit :orgasm_denial with 300
+      emit :mode_set with 1
+      emit :mode_set with 2
+      assert $punish_until_ms == 3000
+    end
+
+    test "manual mode with the motor on goes on following it" do
+      config do
+        int mode = 3
+        int channel_a_limit = 50
+      end
+
+      emit :tick with 200
+      emit :speed_change with 255
+      emit :mode_set with 0
+      emit :tick with 300
+      assert $last_str_a == 50
+    end
   end
 end
