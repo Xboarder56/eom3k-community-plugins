@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "Experimental: not yet tried with a device. The M1K keeps running if the Bluetooth link drops, so keep its own stop control within reach. Read its safety notes first."
+}

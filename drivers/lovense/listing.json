@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "For toys with one motor. For an Edge, Max or Nora install that toy's own plugin instead: not both."
+}

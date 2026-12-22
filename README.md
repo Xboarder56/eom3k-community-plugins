@@ -57,14 +57,19 @@ Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runti
 
 ## Installing a plugin
 
-Download the plugin's `.json` from the **Download** column above. Those files are rebuilt from
+**Community firmware 2.1.3 or newer: from the device's web page.** Open **Plugins**, then **Browse
+plugins**. Your browser gets the list from this repository's site on GitHub (the device itself does
+not go online), shows for each plugin what it needs and what to know before installing it, and puts
+the one you pick on the device. A plugin that needs newer firmware than yours is not offered.
+
+**With a file.** Download the plugin's `.json` from the **Download** column above. Those files are rebuilt from
 `main` on every change and kept in the
 [Latest plugin downloads](https://github.com/Xboarder56/eom3k-community-plugins/releases/tag/plugins-latest)
 release. They are the compiled plugins with the spacing taken out, so they install as they are.
 Do not use the `plugin.mtp` source: the device only runs the compiled file.
 
 - **Community firmware 2.1.1 or newer:** open the device's web page, go to **Plugins**, then
-  **Install a plugin**, and pick the downloaded file. The device loads it without a restart where
+  **Install**, and pick the downloaded file. The device loads it without a restart where
   it can. Each plugin's settings are on the same page (2.1.3).
 - **Any firmware, from the SD card:** create `plugins/<plugin-name>/` at the top level of the
   card, put the file in it renamed to `plugin.json`, and restart the device. `<plugin-name>` is
@@ -89,6 +94,7 @@ mt-sdk build     # compile every plugin to <plugin>/dist/plugin.json
 mt-sdk test      # run every tests/*.test.mtp
 mt-sdk package   # dist/packages/<name>-<version>.zip and .sha256
 python3 tools/compact_plugins.py   # dist/install/<name>.json, the ready-to-install files
+python3 tools/plugin_index.py build   # dist/site, the list the device's web page shows (a new folder)
 ```
 
 `mt-sdk build` writes the JSON with spacing, which can be more than twice the size; the web
@@ -113,6 +119,33 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 - [`tools/ble_emulator`](tools/ble_emulator) emulates Bluetooth toys on a Mac, so a device can
   connect to it while you watch the traffic.
 
+- Add a `listing.json` next to `plugin.mtp` (see below): without one CI fails.
+
+### Getting it into the list
+
+The list on the device's web page is made by CI from the built plugins on every push to `main`
+([`tools/plugin_index.py`](tools/plugin_index.py)): nobody edits it. Once your pull request is merged,
+your plugin is in it a few minutes later. What it shows comes from your plugin:
+
+- **Name, version, description, author, permissions:** from the `@` lines of `plugin.mtp`. Raise
+  `@version` with every change: the page offers an update only when the version is higher.
+- **The group:** a `ble_driver` is under Bluetooth toys, any other plugin in `drivers/` under Other
+  hardware, one in `features/` under Features.
+- **The oldest firmware it runs on:** what `@platforms` says, or newer if the compiled plugin uses a
+  function or an event that came later (compared with the manifests in [`api/`](api)). When the
+  firmware gets new functions, add its manifest there.
+- **A warning, from `listing.json`:** what someone must know before installing it, in one or two
+  sentences. Say it here if nobody has tried the plugin with the real hardware.
+
+```json
+{
+  "list": true,
+  "warning": "Untested on real hardware. Read its README first."
+}
+```
+
+`"warning": ""` if there is nothing to warn of; `"list": false` keeps a test plugin out of the list.
+
 MTP looks a lot like Elixir: plugins are chains of actions that transform data through pipes.
 
 ## Releasing
@@ -127,6 +160,19 @@ git push origin coyote-driver-v0.1.1
 
 The release workflow tests the plugin, checks the tag against its name and version, and attaches
 the zip and checksum to a GitHub release.
+
+## The list's address
+
+`https://xboarder56.github.io/eom3k-community-plugins/index.json`, with the plugin files next to it.
+The address is built into every firmware that has Browse plugins: renaming this repository, moving
+it or turning its GitHub Pages off ends the list on all of them. CI publishes there itself (job "Publish the
+plugin list"); it needs Settings > Pages > Source set to "GitHub Actions", once. Only the list and the
+files it names go on that site, each checked against its size, CRC-32 and SHA-256 first.
+
+`index.json` has `format` (1) and `plugins`, each with `name`, `title`, `version`, `group`,
+`description`, `author`, `warning`, `firmware` (the oldest it runs on), `permissions`, `size`, `crc32`
+(as `pluginInstall` takes it), `sha256`, `file` (next to the list) and `path` (the folder in this
+repository). A change that an older firmware's page could not read needs a new `format`.
 
 ## License
 

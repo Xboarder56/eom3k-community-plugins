@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "Untested on real hardware. The valve must let air in when it has no power, and STOP does not stop the pumps. Read its README first."
+}

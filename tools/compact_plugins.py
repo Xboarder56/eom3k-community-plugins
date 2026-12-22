@@ -21,12 +21,10 @@ NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 SKIP = {".git", "node_modules", "tools", "api"}
 
 
-def main() -> int:
-    root = pathlib.Path(__file__).resolve().parent.parent
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "dist" / "install"
-    out.mkdir(parents=True, exist_ok=True)
+def built(root, problems):
+    """Every built plugin as (its dist/plugin.json, the parsed JSON, the compact file's bytes); what is
+    wrong with one goes to problems, as "<file>: <why>"."""
     seen = {}
-    errors = 0
     for src in sorted(root.glob("*/*/dist/plugin.json")):
         if src.relative_to(root).parts[0] in SKIP or not (src.parent.parent / "plugin.mtp").exists():
             continue  # not a plugin folder, or a build left over from a removed plugin
@@ -34,25 +32,32 @@ def main() -> int:
         name = doc.get("name") if isinstance(doc, dict) else None
         rel = src.relative_to(root)
         if not isinstance(name, str) or not NAME.match(name):
-            print(f"::error file={rel}::no valid plugin name")
-            errors += 1
+            problems.append(f"{rel}: no valid plugin name")
             continue
         if name in seen:
-            print(f"::error file={rel}::name {name} is also used by {seen[name]}")
-            errors += 1
+            problems.append(f"{rel}: name {name} is also used by {seen[name]}")
             continue
         seen[name] = rel
         data = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(data) > INSTALL_MAX:
-            print(f"::error file={rel}::{name}.json is {len(data)} bytes, over the {INSTALL_MAX}-byte install limit")
-            errors += 1
+            problems.append(f"{rel}: {name}.json is {len(data)} bytes, over the {INSTALL_MAX}-byte install limit")
             continue
-        (out / f"{name}.json").write_bytes(data)
-        print(f"{name}.json  {len(data):6d} bytes  (from {rel}, {src.stat().st_size} bytes)")
+        yield src, doc, data
     if not seen:
-        print("::error::no built plugins found: run `mt-sdk build` first")
-        return 1
-    return 1 if errors else 0
+        problems.append("no built plugins found: run `mt-sdk build` first")
+
+
+def main() -> int:
+    root = pathlib.Path(__file__).resolve().parent.parent
+    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "dist" / "install"
+    out.mkdir(parents=True, exist_ok=True)
+    problems = []
+    for src, doc, data in built(root, problems):
+        (out / f"{doc['name']}.json").write_bytes(data)
+        print(f"{doc['name']}.json  {len(data):6d} bytes  (from {src.relative_to(root)}, {src.stat().st_size} bytes)")
+    for problem in problems:
+        print(f"::error::{problem}")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
