@@ -63,6 +63,7 @@ deftest for LovenseMaxDriver do
     test "toggles air level at half-period intervals" do
       mock millis = () -> 0
       emit :connect
+      $last_speed = 128
 
       # 500ms — too early, no toggle
       mock millis = () -> 500

@@ -60,6 +60,7 @@ deftest for LovenseMaxDriver do
       end
 
       emit :connect
+      $last_speed = 128
       assert $current_air_level == 3
 
       mock millis = () -> 1000
@@ -76,6 +77,7 @@ deftest for LovenseMaxDriver do
       end
 
       emit :connect
+      $last_speed = 128
       expect ble_write called with "Air:Level:1;"
 
       mock millis = () -> 5000
@@ -96,6 +98,7 @@ deftest for LovenseMaxDriver do
       end
 
       emit :connect
+      $last_speed = 128
       # half_period = 250
 
       mock millis = () -> 251

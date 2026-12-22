@@ -5,11 +5,16 @@
 #
 #   1. Auto-Edging   — waits out `auto_edging_minutes` while the device's own
 #                       built-in automatic edging runs unmodified.
-#   2. Permit-Orgasm — claims exclusive motor control, ramps to full speed,
+#   2. Permit-Orgasm — claims exclusive motor control, goes to full speed,
 #                       and waits for the firmware's own orgasm detector
-#                       (orgasm_start event) to fire.
+#                       (orgasm_start event) to fire, for `max_finish_minutes`
+#                       at most. If none is detected by then, the motor stops
+#                       and the session is over.
 #   3. Post-Orgasm   — holds full speed for `post_orgasm_seconds`, then ramps
 #                       back down to 0 and returns control to manual mode.
+#
+# STOP, manual mode, a new automatic session, and turning the plugin off all end
+# the sequence and release the controls this plugin has locked.
 #
 # This is an original design against the current mt-actions host API; it does
 # not reference or reimplement any previously-removed code.
@@ -19,7 +24,7 @@
 #
 defplugin PostOrgasmTorture do
   @display_name "Post-Orgasm Torture"
-  @version      "0.1.0"
+  @version      "0.2.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Timed auto-edging session that permits orgasm, then overstimulates for a fixed duration before returning control."
@@ -36,6 +41,9 @@ defplugin PostOrgasmTorture do
     # Auto-Edging Duration (min)
     int auto_edging_minutes = 30, min: 1, max: 300
 
+    # Max Finish Time (min)
+    int max_finish_minutes = 10, min: 1, max: 60
+
     # Post-Orgasm Duration (sec)
     int post_orgasm_seconds = 10, min: 1, max: 300
 
@@ -50,24 +58,72 @@ defplugin PostOrgasmTorture do
   end
 
   globals do
-    # 0 = idle, 1 = auto-edging, 2 = permit-orgasm (ramped up, awaiting orgasm_start),
-    # 3 = post-orgasm hold, 4 = ramping down
+    # 0 = idle, 1 = auto-edging, 2 = permit-orgasm (full speed, awaiting orgasm_start),
+    # 3 = post-orgasm hold, 4 = ramping down, 5 = motor stopped, about to be handed back
     int state = 0
     int phase_start_ms = 0
+    # The ramp keeps its own speed, so it always ends, also if something else sets the motor.
+    int ramp_speed = 0
+    # 1 while this plugin has the controls locked
+    int locked = 0
+  end
+
+  # Notes on the runtime:
+  # - The first error ends the handler, so the state is changed before a call that can fail.
+  # - A plugin's speed is written to the motor at the next control step, and releasing the motor
+  #   keeps the speed it has. So the motor is handed back 300 ms after speed 0 was set.
+
+  def lock(string reason) do
+    $locked = 1
+    lock_controls(reason)
+  end
+
+  # Release only a lock of this plugin's own.
+  def unlock() do
+    if $locked == 1 do
+      $locked = 0
+      unlock_controls()
+    end
+  end
+
+  # The sequence is over and the motor is no longer this plugin's.
+  def end_session() do
+    if $state > 1 do
+      set_led_color(0, 0, 0)
+    end
+    $state = 0
+    unlock()
+  end
+
+  # Stop the motor; tick hands it back 300 ms later.
+  def stop_motor(string msg) do
+    int at_ms
+
+    at_ms = millis()
+    $state = 5
+    $phase_start_ms = at_ms
+    set_motor_speed(0)
+    unlock()
+    set_led_color(0, 0, 0)
+    notify(msg)
   end
 
   on :mode_set with mode do
+    # Manual mode, which every STOP also sets, and automatic mode both take the motor back.
+    # (Mode 2 is a plugin taking the motor, which this one does itself.)
     if mode == 0 do
-      $state = 0
+      end_session()
     end
 
     if mode == 1 do
-      if config.enabled do
-        if $state == 0 do
-          $state = 1
-          $phase_start_ms = millis()
-          notify("post-orgasm-torture: auto-edging started")
-        end
+      if $state > 1 do
+        end_session()
+      end
+
+      if config.enabled and $state == 0 do
+        $state = 1
+        $phase_start_ms = millis()
+        notify("post-orgasm-torture: auto-edging started")
       end
     end
   end
@@ -80,61 +136,101 @@ defplugin PostOrgasmTorture do
       notify("post-orgasm-torture: orgasm detected")
 
       if config.lock_during_post_orgasm do
-        lock_controls("post-orgasm-torture: post-orgasm phase")
+        lock("post-orgasm-torture: post-orgasm phase")
       end
     end
   end
 
   on :tick do
-    int edging_ms
-    int held_ms
-    int speed
+    int elapsed_ms
+    int limit_ms
     int next_speed
 
-    if $state == 1 do
-      edging_ms = config.auto_edging_minutes * 60000
+    return 0 if $state == 0
 
-      if (millis() - $phase_start_ms) >= edging_ms do
+    # Turned off while it runs.
+    if config.enabled == false and $state < 5 do
+      if $state == 1 do
+        end_session()
+      else
+        stop_motor("post-orgasm-torture: turned off")
+      end
+      return 0
+    end
+
+    # The motor was taken back without this plugin hearing of it.
+    if $state > 1 do
+      if strcmp(get_output_mode(), "plugin") != 0 do
+        end_session()
+        return 0
+      end
+    end
+
+    elapsed_ms = millis() - $phase_start_ms
+
+    if $state == 1 do
+      limit_ms = config.auto_edging_minutes * 60000
+
+      if elapsed_ms >= limit_ms do
+        request_motor_control()
+
+        # Refused (a STOP just now, or an update): nothing was started.
+        if strcmp(get_output_mode(), "plugin") != 0 do
+          end_session()
+          return 0
+        end
+
         $state = 2
         $phase_start_ms = millis()
-        request_motor_control()
         set_motor_speed(255)
         set_led_color(0, 255, 0)
         notify("post-orgasm-torture: orgasm permitted")
 
         if config.lock_during_permit do
-          lock_controls("post-orgasm-torture: permit-orgasm phase")
+          lock("post-orgasm-torture: permit-orgasm phase")
         end
       end
+      return 0
+    end
+
+    if $state == 2 do
+      limit_ms = config.max_finish_minutes * 60000
+
+      # Less than 0: the clock of a device that has run for 24 days starts over.
+      if elapsed_ms >= limit_ms or elapsed_ms < 0 do
+        stop_motor("post-orgasm-torture: time's up, motor stopped")
+      end
+      return 0
     end
 
     if $state == 3 do
-      held_ms = config.post_orgasm_seconds * 1000
+      limit_ms = config.post_orgasm_seconds * 1000
 
-      if (millis() - $phase_start_ms) >= held_ms do
+      if elapsed_ms >= limit_ms or elapsed_ms < 0 do
         $state = 4
+        $ramp_speed = 255
       end
+      return 0
     end
 
     if $state == 4 do
-      speed = get_motor_speed()
+      next_speed = $ramp_speed - config.ramp_down_step
 
-      if speed > 0 do
-        next_speed = speed - config.ramp_down_step
-
-        if next_speed < 0 do
-          next_speed = 0
-        end
-
+      if next_speed <= 0 do
+        stop_motor("post-orgasm-torture: complete")
+      else
+        $ramp_speed = next_speed
         set_motor_speed(next_speed)
       end
+      return 0
+    end
 
-      if speed <= 0 do
-        release_motor_control()
-        unlock_controls()
-        set_led_color(0, 0, 0)
-        notify("post-orgasm-torture: complete")
+    if $state == 5 do
+      if elapsed_ms >= 300 or elapsed_ms < 0 do
+        # Before the release: it sets manual mode, which comes back as mode_set 0.
         $state = 0
+        release_motor_control()
+        unlock()
       end
     end
   end

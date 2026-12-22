@@ -1,0 +1,1199 @@
+{
+  "$schema": "https://schemas.maus-tec.com/plugin-api/v1.3.0/plugin-api.json",
+  "product": "edge-o-matic",
+  "version": "2.1.3",
+  "functions": [
+    {
+      "name": "get_arousal",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Read the current (pull-based) arousal value. Complements the reactive arousal_change event.",
+      "returns": {
+        "type": "int",
+        "description": "Current arousal value"
+      }
+    },
+    {
+      "name": "get_pressure",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Read the most recent raw pressure sensor reading.",
+      "returns": {
+        "type": "int",
+        "description": "Most recent raw pressure reading"
+      }
+    },
+    {
+      "name": "get_pressure_average",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Read the smoothed/averaged pressure reading.",
+      "returns": {
+        "type": "int",
+        "description": "Averaged pressure reading"
+      }
+    },
+    {
+      "name": "get_arousal_threshold",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Read the arousal (sensitivity) threshold in force: the saved setting, times the pressure calibration's scale when Limit Scaling (cal_enabled) is on. It does not include an offset from set_arousal_threshold_offset(). With Limit Scaling off or at x1 it is the saved setting.",
+      "returns": {
+        "type": "int",
+        "description": "Sensitivity threshold in force (scaled with Limit Scaling on)"
+      }
+    },
+    {
+      "name": "set_arousal_threshold",
+      "module": "arousal",
+      "permission": "arousal:write",
+      "description": "Set the arousal (sensitivity) threshold, in the counts get_arousal_threshold() returns. The setting is saved. With Limit Scaling (cal_enabled) on, the saved setting becomes the value divided by the calibration scale, so that get_arousal_threshold() then returns the value set (to within rounding); with it off, or at x1, the value is saved as it is.",
+      "args": [
+        {
+          "name": "threshold",
+          "type": "int",
+          "description": "New threshold value (floored to 10 by firmware)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "increment_arousal_threshold",
+      "module": "arousal",
+      "permission": "arousal:write",
+      "description": "Increment the arousal (sensitivity) threshold by a relative amount, in the counts get_arousal_threshold() returns (see set_arousal_threshold). The setting is saved.",
+      "args": [
+        {
+          "name": "amount",
+          "type": "int",
+          "description": "Amount to add (may be negative)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "set_arousal_threshold_offset",
+      "module": "arousal",
+      "permission": "arousal:write",
+      "description": "Adjust the arousal (sensitivity) threshold for the current session only. Edging decisions use the threshold in force (get_arousal_threshold) plus this offset (minimum 10). Negative values make the device stop sooner. The offset is never saved and resets to 0 when the device returns to manual mode. Replaces any previous offset. If the user has set arousal_limit_floor_percent, the result is not taken below that percentage of the threshold in force, whatever the offset. With Limit Scaling (cal_enabled) off, the threshold in force is the saved threshold.",
+      "args": [
+        {
+          "name": "offset",
+          "type": "int",
+          "description": "Amount added to the threshold in force (may be negative)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "get_denial_count",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Read the device's denial counter, the number shown on the edging screen. It counts denials since boot or since the counter was last reset from the menu or the API.",
+      "returns": {
+        "type": "int",
+        "description": "Current denial count"
+      }
+    },
+    {
+      "name": "ble_write",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Write data to a BLE GATT characteristic (with response). It is queued and sent soon after. A write that is still waiting is replaced by a newer one of the same kind: the same command name up to the last ':' (\"Vibrate:\", \"Rotate:\"), or binary data. Different commands all go out. At most 63 bytes, and at most ble_mtu() - 3 (20 until a larger MTU is negotiated). More than 63 is an error and nothing is sent (since 2.1.3; before, the rest was cut off without a word).",
+      "args": [
+        {
+          "name": "data",
+          "type": "any",
+          "description": "Data to send (string or byte array)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "ble_write_no_response",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Write data to a BLE GATT characteristic (without response). Queued, and limited to 63 bytes, as ble_write is.",
+      "args": [
+        {
+          "name": "data",
+          "type": "any",
+          "description": "Data to send (string or byte array)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "ble_use_characteristic",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Send this connection's ble_write / ble_write_no_response to a specific characteristic instead of the first writable one found. Applies to writes queued after this call.",
+      "args": [
+        {
+          "name": "uuid",
+          "type": "string",
+          "description": "\"150A\", \"0x150A\", 8 hex digits (32-bit) or a 36-character 128-bit UUID"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "1 if found and writable, 0 otherwise (the previous target stays)"
+      }
+    },
+    {
+      "name": "ble_tx_busy",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Whether a write is still queued or waiting for its response. A new write replaces a waiting one of the same kind (see ble_write), so wait for 0 before sending the next frame of a sequence. Also 0 once the Bluetooth stack has not taken the write 5 times: it is still tried, but write on.",
+      "returns": {
+        "type": "int",
+        "description": "1 if busy, 0 if idle"
+      }
+    },
+    {
+      "name": "ble_request_mtu",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Negotiate a larger ATT MTU (the EOM offers 256). The result arrives as the ble_mtu event.",
+      "returns": {
+        "type": "int",
+        "description": "0 if started, -1 if another procedure is pending"
+      }
+    },
+    {
+      "name": "ble_mtu",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Current ATT MTU of the connection (23 until a larger one is negotiated; 0 once it has ended). The largest single write is this minus 3, and never more than 63 bytes (ble_write).",
+      "returns": {
+        "type": "int",
+        "description": "MTU in bytes"
+      }
+    },
+    {
+      "name": "ble_read",
+      "module": "ble",
+      "permission": "ble:read",
+      "description": "Read a characteristic. The value arrives as the ble_read event; get it with ble_rx_* inside the handler. One read or subscribe at a time per connection.",
+      "args": [
+        {
+          "name": "uuid",
+          "type": "string",
+          "description": "Characteristic UUID"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "0 if started, -1 if another read/subscribe is pending, -2 if not found, -3 if not readable"
+      }
+    },
+    {
+      "name": "ble_subscribe",
+      "module": "ble",
+      "permission": "ble:notify",
+      "description": "Subscribe to (or stop) notifications or indications from a characteristic. The result arrives as the ble_subscribed event; data then arrives as ble_notify events.",
+      "args": [
+        {
+          "name": "uuid",
+          "type": "string",
+          "description": "Characteristic UUID"
+        },
+        {
+          "name": "mode",
+          "type": "int",
+          "optional": true,
+          "description": "1 notifications (default), 2 indications, 0 stop"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "0 if started, -1 if another read/subscribe is pending, -2 if not found, -3 if the characteristic does not support it"
+      }
+    },
+    {
+      "name": "ble_secure",
+      "module": "ble",
+      "permission": "ble:secure",
+      "description": "Encrypt the link, bonding with the device (LE Secure Connections, \"Just Works\"). Bonds are kept across restarts. The result arrives as the ble_secured event.",
+      "returns": {
+        "type": "int",
+        "description": "0 if started (or already encrypted), negative error otherwise"
+      }
+    },
+    {
+      "name": "ble_is_secure",
+      "module": "ble",
+      "permission": "ble:secure",
+      "description": "Whether the link is currently encrypted.",
+      "returns": {
+        "type": "int",
+        "description": "1 if encrypted, 0 if not"
+      }
+    },
+    {
+      "name": "ble_rx_length",
+      "module": "ble",
+      "permission": null,
+      "description": "Length of the data being delivered (inside ble_read or ble_notify; at most 128 bytes).",
+      "returns": {
+        "type": "int",
+        "description": "Bytes, 0 outside those events"
+      }
+    },
+    {
+      "name": "ble_rx_byte",
+      "module": "ble",
+      "permission": null,
+      "description": "One byte of the data being delivered (inside ble_read or ble_notify).",
+      "args": [
+        {
+          "name": "index",
+          "type": "int",
+          "description": "Byte offset"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "0-255, or -1 if out of range"
+      }
+    },
+    {
+      "name": "ble_rx_copy",
+      "module": "ble",
+      "permission": null,
+      "description": "Copy the data being delivered into a byte array (inside ble_read or ble_notify).",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Destination array; copies up to its capacity"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Bytes copied"
+      }
+    },
+    {
+      "name": "ble_rx_string",
+      "module": "ble",
+      "permission": null,
+      "description": "The data being delivered as text (inside ble_read or ble_notify; stops at a zero byte).",
+      "returns": {
+        "type": "string",
+        "description": "Text, \"\" outside those events"
+      }
+    },
+    {
+      "name": "ble_rx_uuid",
+      "module": "ble",
+      "permission": null,
+      "description": "UUID of the characteristic the delivered data came from (inside ble_read or ble_notify). 16-bit UUIDs are returned as \"0x150b\".",
+      "returns": {
+        "type": "string",
+        "description": "UUID text, \"\" outside those events"
+      }
+    },
+    {
+      "name": "sha256",
+      "module": "bytes",
+      "permission": null,
+      "description": "SHA-256 of a string or byte array.",
+      "args": [
+        {
+          "name": "data",
+          "type": "any",
+          "description": "String or byte array (up to 128 bytes)"
+        },
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Receives the 32-byte digest (array capacity >= 32)"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "32"
+      }
+    },
+    {
+      "name": "hmac_sha256",
+      "module": "bytes",
+      "permission": null,
+      "description": "HMAC-SHA256.",
+      "args": [
+        {
+          "name": "key",
+          "type": "any",
+          "description": "Key, string or byte array (up to 64 bytes)"
+        },
+        {
+          "name": "data",
+          "type": "any",
+          "description": "Message, string or byte array (up to 128 bytes)"
+        },
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Receives the 32-byte MAC (array capacity >= 32)"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "32"
+      }
+    },
+    {
+      "name": "random_bytes",
+      "module": "bytes",
+      "permission": null,
+      "description": "Fill a byte array with cryptographically random bytes (hardware RNG; strongest while Wi-Fi or Bluetooth is on).",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Destination array"
+        },
+        {
+          "name": "count",
+          "type": "int",
+          "description": "Number of bytes (up to the array's capacity)"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Bytes written"
+      }
+    },
+    {
+      "name": "hex_to_bytes",
+      "module": "bytes",
+      "permission": null,
+      "description": "Decode a hex string (\"0a1B2c\", spaces and colons ignored) into a byte array.",
+      "args": [
+        {
+          "name": "hex",
+          "type": "string",
+          "description": "Hex text"
+        },
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Destination array"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Bytes written, or -1 if the text is not valid hex or does not fit"
+      }
+    },
+    {
+      "name": "bytes_to_hex",
+      "module": "bytes",
+      "permission": null,
+      "description": "Encode a string or byte array as lowercase hex.",
+      "args": [
+        {
+          "name": "data",
+          "type": "any",
+          "description": "String or byte array (up to 64 bytes)"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "Hex text"
+      }
+    },
+    {
+      "name": "bytes_append",
+      "module": "bytes",
+      "permission": null,
+      "description": "Append a string or byte array to the end of a byte array.",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Array to append to"
+        },
+        {
+          "name": "data",
+          "type": "any",
+          "description": "String or byte array"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "New length, or -1 if it did not fit (nothing is appended)"
+      }
+    },
+    {
+      "name": "bytes_append_int",
+      "module": "bytes",
+      "permission": null,
+      "description": "Append an integer as 1, 2 or 4 little-endian bytes (negative size: big-endian).",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Array to append to"
+        },
+        {
+          "name": "value",
+          "type": "int",
+          "description": "Value"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "description": "1, 2 or 4 (little-endian), -2 or -4 (big-endian)"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "New length, or -1 if it did not fit or the size is invalid"
+      }
+    },
+    {
+      "name": "bytes_read_int",
+      "module": "bytes",
+      "permission": null,
+      "description": "Read an unsigned integer from 1, 2 or 4 little-endian bytes (negative size: big-endian).",
+      "args": [
+        {
+          "name": "data",
+          "type": "any",
+          "description": "String or byte array"
+        },
+        {
+          "name": "offset",
+          "type": "int",
+          "description": "Byte offset"
+        },
+        {
+          "name": "size",
+          "type": "int",
+          "description": "1, 2 or 4 (little-endian), -2 or -4 (big-endian)"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Value, or -1 if out of range (4-byte values above 2^31 come back negative)"
+      }
+    },
+    {
+      "name": "bytes_clear",
+      "module": "bytes",
+      "permission": null,
+      "description": "Empty a byte array (length 0).",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Array to clear"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "bytes_equal",
+      "module": "bytes",
+      "permission": null,
+      "description": "Compare the first n bytes of two strings or byte arrays (constant time).",
+      "args": [
+        {
+          "name": "a",
+          "type": "any",
+          "description": "String or byte array"
+        },
+        {
+          "name": "b",
+          "type": "any",
+          "description": "String or byte array"
+        },
+        {
+          "name": "n",
+          "type": "int",
+          "description": "Number of bytes to compare"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "1 if equal (and both have at least n bytes), else 0"
+      }
+    },
+    {
+      "name": "get_system_config",
+      "module": "config",
+      "permission": "syscfg:read",
+      "description": "Read a system configuration value by key. It is text: a value of one digit counts as its character code in a calculation (9 as 57). @TODO This should return typed values.",
+      "args": [
+        {
+          "name": "key",
+          "type": "string",
+          "description": "Configuration key path"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "Configuration value as string"
+      }
+    },
+    {
+      "name": "set_system_config",
+      "module": "config",
+      "permission": "syscfg:write",
+      "description": "Write a system configuration value by key.",
+      "args": [
+        {
+          "name": "key",
+          "type": "string",
+          "description": "Configuration key path"
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "description": "New value to set"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "1 if reboot required, 0 otherwise"
+      }
+    },
+    {
+      "name": "http_request",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Start an HTTP or HTTPS request. Returns at once; the result arrives as the http_response event. Only one request can run at a time on the device. A body that looks like JSON is sent as application/json, otherwise as a form, unless a Content-Type header was set with http_set_header. HTTPS requests follow up to 3 redirects; plain HTTP requests do not (the 3xx status is returned). Flags: 1 = skip TLS certificate verification (HTTPS only).",
+      "args": [
+        {
+          "name": "method",
+          "type": "string",
+          "description": "GET, POST, PUT, PATCH, DELETE or HEAD"
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "description": "http:// or https:// URL (up to 255 characters)"
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "optional": true,
+          "description": "Request body (up to 1024 bytes), \"\" for none"
+        },
+        {
+          "name": "flags",
+          "type": "int",
+          "optional": true,
+          "description": "1 = skip TLS certificate verification"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Request ID (> 0), -1 if another request is running, -2 for an invalid method or URL, -3 if there is not enough free memory"
+      }
+    },
+    {
+      "name": "http_set_header",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Add a header to this plugin's next http_request (up to 4 headers; name up to 31 bytes, value up to 127 bytes). Setting the same name again replaces it.",
+      "args": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Header name"
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "description": "Header value"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "0 on success, -1 if there is no room or the header is too long"
+      }
+    },
+    {
+      "name": "http_busy",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Whether an HTTP request (from any plugin) is running or waiting to be delivered.",
+      "returns": {
+        "type": "int",
+        "description": "1 if busy, 0 if a new request can start"
+      }
+    },
+    {
+      "name": "http_response_id",
+      "module": "http",
+      "permission": "net:http",
+      "description": "ID of the request whose response is being delivered (inside http_response), else 0.",
+      "returns": {
+        "type": "int",
+        "description": "Request ID returned by http_request"
+      }
+    },
+    {
+      "name": "http_response_body",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Response body as text (inside http_response). Bodies are capped at 4096 bytes.",
+      "returns": {
+        "type": "string",
+        "description": "Response body, \"\" if none"
+      }
+    },
+    {
+      "name": "http_response_length",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Response body length in bytes (inside http_response).",
+      "returns": {
+        "type": "int",
+        "description": "Bytes received (at most 4096), -1 if the body was cut off at 4096"
+      }
+    },
+    {
+      "name": "http_response_copy",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Copy the response body into a byte array (inside http_response).",
+      "args": [
+        {
+          "name": "out",
+          "type": "array",
+          "description": "Destination array; copies up to its capacity"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Bytes copied"
+      }
+    },
+    {
+      "name": "http_json_has",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Whether the JSON response has a value at a dotted path (inside http_response).",
+      "args": [
+        {
+          "name": "path",
+          "type": "string",
+          "description": "Dotted path, e.g. \"state\" or \"items.0.name\""
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "1 if present (including null), 0 if not or the body is not JSON"
+      }
+    },
+    {
+      "name": "http_json_string",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Read a JSON value as text (inside http_response). Strings are returned as-is, numbers and booleans as text (\"12\", \"true\"), objects and arrays as compact JSON.",
+      "args": [
+        {
+          "name": "path",
+          "type": "string",
+          "description": "Dotted path, e.g. \"state\" or \"items.0.name\""
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "Value, \"\" if missing"
+      }
+    },
+    {
+      "name": "http_json_int",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Read a JSON value as an integer (inside http_response). Numbers are truncated, booleans are 1/0, numeric strings are parsed.",
+      "args": [
+        {
+          "name": "path",
+          "type": "string",
+          "description": "Dotted path, e.g. \"remaining_ms\""
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Value, 0 if missing or not a number"
+      }
+    },
+    {
+      "name": "get_motor_speed",
+      "module": "motor",
+      "permission": "motor:read",
+      "description": "Read the current commanded motor speed. In automatic mode, with set_motor_scale applied.",
+      "returns": {
+        "type": "int",
+        "description": "Current motor speed (0-255)"
+      }
+    },
+    {
+      "name": "get_output_mode",
+      "module": "motor",
+      "permission": "motor:read",
+      "description": "Read the current output mode.",
+      "returns": {
+        "type": "string",
+        "description": "\"manual\", \"automatic\", or \"plugin\""
+      }
+    },
+    {
+      "name": "request_motor_control",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Claim exclusive plugin control of the motor. While held, the firmware's built-in auto-edging state machine stands down and set_motor_speed() becomes effective. Does nothing while a user stop holds (WebSocket \"stop\", until the user sets a mode or speed or uses the device's buttons or knob): get_output_mode() still says \"manual\".",
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "release_motor_control",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Release plugin motor control, returning the device to manual mode at the speed set last. Does nothing, with no error, unless this plugin has the motor (since 2.1.3): not in automatic or manual mode, nor after another plugin has taken the motor.",
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "set_motor_speed",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Directly set the motor speed. Only takes effect while this plugin holds motor control via request_motor_control(); otherwise it is an error. A plugin that has lost the motor (to the user or another plugin) gets the error once, then the call does nothing (since 2.1.3). Does nothing, with no error, while a user stop holds (WebSocket \"stop\").",
+      "args": [
+        {
+          "name": "speed",
+          "type": "int",
+          "description": "Motor speed, clamped to 0-255"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "set_motor_scale",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Lower the motor speed of automatic mode for the rest of the session: every speed it works out is scaled by this percentage on its way to the motor, toys and accessories. It can only lower. The ramp, the arousal limit, stops and cooldown stay as they are, and the motor is not taken below Motor Min Speed, except by 0, which turns it off. Not applied in manual or plugin mode. Back to 100 in manual mode, after every stop, and when this plugin is turned off, removed or replaced, or its toy disconnects. The last plugin to set it counts. Does nothing, with no error, in manual mode: set it from \"mode_set\" 1 or later. Since 2.1.3.",
+      "args": [
+        {
+          "name": "percent",
+          "type": "int",
+          "description": "Percentage, clamped to 0-100; 100 is no change"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "get_motor_scale",
+      "module": "motor",
+      "permission": "motor:read",
+      "description": "Read the speed scale of automatic mode in use, whichever plugin set it. Since 2.1.3.",
+      "returns": {
+        "type": "int",
+        "description": "Percentage (0-100), 100 when none is set"
+      }
+    },
+    {
+      "name": "start_automatic_control",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Switch the device to automatic edging, for example to start another round after a plugin held motor control. Releases plugin control and restarts the selected vibration mode from its start speed. Refused while a firmware update is in progress, and while a user stop holds (WebSocket \"stop\", until the user sets a mode or speed or uses the device's buttons or knob).",
+      "returns": {
+        "type": "int",
+        "description": "1 if the device is now in automatic mode, 0 if refused"
+      }
+    },
+    {
+      "name": "delay",
+      "module": "system",
+      "permission": null,
+      "description": "Pause plugin execution for a given number of milliseconds, at most 100 per call (since 2.1.3; a longer delay is cut to 100, with a warning in the log). The device does nothing else meanwhile: no control step, no limit check, no buttons. To wait longer, note the time from millis() and go on in a later \"tick\".",
+      "args": [
+        {
+          "name": "ms",
+          "type": "int",
+          "description": "Delay duration in milliseconds, 0-100"
+        }
+      ]
+    },
+    {
+      "name": "log",
+      "module": "system",
+      "permission": null,
+      "description": "Log a message to the device console. The plugin name is prepended for identification.",
+      "args": [
+        {
+          "name": "msg",
+          "type": "any",
+          "description": "Message to log (string, int, or float)"
+        }
+      ]
+    },
+    {
+      "name": "random",
+      "module": "system",
+      "permission": null,
+      "description": "Generate a random integer using the hardware RNG. 0 args: raw uint32. 1 arg: [0, hi). 2 args: [lo, hi].",
+      "args": [
+        {
+          "name": "lo",
+          "type": "int",
+          "optional": true,
+          "description": "Lower bound (or upper bound if only one arg)"
+        },
+        {
+          "name": "hi",
+          "type": "int",
+          "optional": true,
+          "description": "Upper bound"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "Random integer in the specified range"
+      }
+    },
+    {
+      "name": "millis",
+      "module": "system",
+      "permission": null,
+      "description": "Get milliseconds elapsed since device boot. Uses esp_timer_get_time() (microseconds) divided by 1000.",
+      "returns": {
+        "type": "int",
+        "description": "Milliseconds since boot"
+      }
+    },
+    {
+      "name": "set_led_color",
+      "module": "ui",
+      "permission": "ui:led",
+      "description": "Set the rotary encoder's RGB status LED. Values outside 0-255 are held at the nearer end (since 2.1.3; before, 256 was 0).",
+      "args": [
+        {
+          "name": "r",
+          "type": "int",
+          "description": "Red channel (0-255)"
+        },
+        {
+          "name": "g",
+          "type": "int",
+          "description": "Green channel (0-255)"
+        },
+        {
+          "name": "b",
+          "type": "int",
+          "description": "Blue channel (0-255)"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "notify",
+      "module": "ui",
+      "permission": "ui:notify",
+      "description": "Show a user-visible toast notification on the device screen.",
+      "args": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "Message to display"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "lock_controls",
+      "module": "ui",
+      "permission": "ui:lock",
+      "description": "Lock all button/encoder input at the UI layer, the device's STOP button included. It ends with unlock_controls(), by holding BACK+OK for 5s, from a WebSocket client (setLock), when this plugin is turned off or removed (since 2.1.3), or with a power cycle.",
+      "args": [
+        {
+          "name": "reason",
+          "type": "string",
+          "description": "Shown in device logs while locked"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "unlock_controls",
+      "module": "ui",
+      "permission": "ui:lock",
+      "description": "Release a lock previously engaged via lock_controls().",
+      "returns": {
+        "type": "void"
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "mode_set",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when the active operating mode is set: also when it was the same already, as by STOP in manual mode. BLE drivers get it since 2.1.3, at their next tick.",
+      "payload": [
+        {
+          "name": "mode",
+          "type": "int",
+          "description": "Active operating mode (0=manual, 1=automatic, 2=plugin)"
+        }
+      ]
+    },
+    {
+      "name": "user_stop",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when a user has stopped a running session (automatic or plugin control, or the motor on): the device's STOP button, a client's stop, or setMotor 0 in automatic or plugin control. It comes with mode_set 0, before or after it. A stop that found nothing running sends mode_set 0 only. BLE drivers get it since 2.1.3, at their next tick.",
+      "payload": [
+        {
+          "name": "value",
+          "type": "int",
+          "description": "Always 0"
+        }
+      ]
+    },
+    {
+      "name": "speed_change",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when the motor speed changes, and with 0 on every stop, also if it was 0 already (since 2.1.3). A BLE driver also gets the present speed once after \"connect\".",
+      "payload": [
+        {
+          "name": "speed",
+          "type": "int",
+          "description": "New speed value (0-255)"
+        }
+      ]
+    },
+    {
+      "name": "arousal_change",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Fires when the arousal level changes, and at every control step while the main page is not on the screen, also if the level is the same.",
+      "payload": [
+        {
+          "name": "level",
+          "type": "int",
+          "description": "Current arousal in the counts of the Arousal Limit, as get_arousal() (not a percentage)"
+        }
+      ]
+    },
+    {
+      "name": "orgasm_denial",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Fires when an orgasm is denied (edge detected).",
+      "payload": [
+        {
+          "name": "level",
+          "type": "int",
+          "description": "Arousal level at denial"
+        }
+      ]
+    },
+    {
+      "name": "orgasm_permit",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Fires when arousal breaches the threshold but the vibration mode controller permits continued stimulation instead of denying.",
+      "payload": [
+        {
+          "name": "level",
+          "type": "int",
+          "description": "Arousal level at the threshold breach"
+        }
+      ]
+    },
+    {
+      "name": "edge_start",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Fires when orgasm detection starts tracking a sustained clench (detection goes from idle to sustained). Only while orgasm detection is armed.",
+      "payload": [
+        {
+          "name": "level",
+          "type": "int",
+          "description": "Arousal level when tracking began"
+        }
+      ]
+    },
+    {
+      "name": "orgasm_start",
+      "module": "arousal",
+      "permission": "arousal:read",
+      "description": "Fires when an orgasm begins.",
+      "payload": [
+        {
+          "name": "level",
+          "type": "int",
+          "description": "Arousal level at detection"
+        }
+      ]
+    },
+    {
+      "name": "lock_changed",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when the device controls are locked or unlocked (by a plugin, a WebSocket client or the BACK+OK escape hatch).",
+      "payload": [
+        {
+          "name": "locked",
+          "type": "int",
+          "description": "1 when locked, 0 when unlocked"
+        }
+      ]
+    },
+    {
+      "name": "config_changed",
+      "module": "system",
+      "permission": null,
+      "description": "Fires after the device settings are saved (changed on the device, by a WebSocket client or by a plugin)."
+    },
+    {
+      "name": "sensor_fault",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when the pressure sensor has given no reading for about 0.3 s and the motor was stopped for it (1), and when the readings are back (0). Nothing restarts by itself. Not sent to BLE drivers, which get mode_set 0 and speed_change 0. Since 2.1.3.",
+      "payload": [
+        {
+          "name": "fault",
+          "type": "int",
+          "description": "1 stopped, 0 readings are back"
+        }
+      ]
+    },
+    {
+      "name": "connect",
+      "module": "ble",
+      "permission": null,
+      "description": "Fires when a BLE peripheral connects. A tick can come before it."
+    },
+    {
+      "name": "disconnect",
+      "module": "ble",
+      "permission": null,
+      "description": "Fires when a BLE peripheral disconnects."
+    },
+    {
+      "name": "tick",
+      "module": "system",
+      "permission": null,
+      "description": "Fires on each main loop tick (periodic heartbeat).",
+      "payload": [
+        {
+          "name": "now",
+          "type": "int",
+          "description": "Milliseconds since boot"
+        }
+      ]
+    },
+    {
+      "name": "ble_read",
+      "module": "ble",
+      "permission": "ble:read",
+      "description": "Fires when a ble_read finishes. Get the value with ble_rx_* inside the handler.",
+      "payload": [
+        {
+          "name": "length",
+          "type": "int",
+          "description": "Bytes read (at most 128), or a negative error"
+        }
+      ]
+    },
+    {
+      "name": "ble_notify",
+      "module": "ble",
+      "permission": "ble:notify",
+      "description": "Fires for each notification or indication from a subscribed characteristic. Get the data with ble_rx_* (ble_rx_uuid tells which characteristic) inside the handler.",
+      "payload": [
+        {
+          "name": "length",
+          "type": "int",
+          "description": "Bytes received (at most 128)"
+        }
+      ]
+    },
+    {
+      "name": "ble_subscribed",
+      "module": "ble",
+      "permission": "ble:notify",
+      "description": "Fires when a ble_subscribe finishes.",
+      "payload": [
+        {
+          "name": "status",
+          "type": "int",
+          "description": "0 on success, negative error otherwise"
+        }
+      ]
+    },
+    {
+      "name": "ble_secured",
+      "module": "ble",
+      "permission": "ble:secure",
+      "description": "Fires when a ble_secure finishes.",
+      "payload": [
+        {
+          "name": "status",
+          "type": "int",
+          "description": "0 when the link is encrypted, negative error otherwise"
+        }
+      ]
+    },
+    {
+      "name": "ble_mtu",
+      "module": "ble",
+      "permission": "ble:write",
+      "description": "Fires when a ble_request_mtu finishes.",
+      "payload": [
+        {
+          "name": "mtu",
+          "type": "int",
+          "description": "Negotiated ATT MTU, or a negative error"
+        }
+      ]
+    },
+    {
+      "name": "http_response",
+      "module": "http",
+      "permission": "net:http",
+      "description": "Fires when this plugin's HTTP request finishes. Read the body with http_response_body, http_json_string or http_json_int inside the handler; it is freed afterward.",
+      "payload": [
+        {
+          "name": "status",
+          "type": "int",
+          "description": "HTTP status code, or -1 connection failed, -2 timed out, -3 out of memory"
+        }
+      ]
+    }
+  ],
+  "sku": "EOM3K"
+}

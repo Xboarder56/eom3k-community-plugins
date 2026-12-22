@@ -6,12 +6,15 @@ single-character speed commands (`p` for stop, `a`–`o` for levels 1–15).
 The device needs to be in Bluetooth mode (green indicator light) before pairing. If it
 isn't, hold both outer buttons on the control box and power-cycle the unit.
 
-Max level is configurable via `maxLevel` in plugin config (default 15).
+Max level is configurable via `max_level` in plugin config (1–15, default 15).
+
+A speed so low that its level rounds to 0 is sent as a stop: up to 8 of 255 with max level 15, up to
+42 with max level 3. Version 1.0.0 sent an unknown command there instead.
 
 ## Installation
 
-Copy the `nobra/` folder into `plugins/` on your SD card and restart.
-Enable Bluetooth, then scan and pair from Network Settings.
+See [Installing a plugin](../../README.md#installing-a-plugin). Then turn on Networking > Enable
+Bluetooth on the device, and pair the toy from Networking > Scan for Devices.
 
 ## License
 

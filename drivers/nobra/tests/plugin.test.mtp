@@ -14,6 +14,28 @@ deftest for NobraDriver do
       assert result == "o"
     end
 
+    test "a speed whose level rounds to 0 is a stop" do
+      call map_speed(1)
+      assert result == "p"
+      call map_speed(8)
+      assert result == "p"
+      call map_speed(9)
+      assert result == "a"
+    end
+
+    test "with a low max level too" do
+      config do
+        int max_level = 3
+      end
+
+      call map_speed(42)
+      assert result == "p"
+      call map_speed(43)
+      assert result == "a"
+      call map_speed(255)
+      assert result == "c"
+    end
+
     test "respects config override" do
       config do
         int max_level = 5

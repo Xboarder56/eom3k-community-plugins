@@ -2,8 +2,8 @@
 #
 # Note: This plugin is designed to work with the Lovense Max via BLE. It controls
 # the vibration motor and the pneumatic air actuator, which oscillates between a
-# minimum and maximum air level at a configurable period. Oscillation speed can
-# optionally be linked to the current vibration speed.
+# minimum and maximum air level at a configurable period while the speed is above 0.
+# Oscillation speed can optionally be linked to the current vibration speed.
 #
 # Author: Maus-Tec Electronics
 # License: MIT
@@ -14,7 +14,7 @@
 #
 defplugin LovenseMaxDriver do
   @display_name "Lovense Max Driver"
-  @version      "1.0.0"
+  @version      "1.0.1"
   @sdk_version  "~> 1.1.0"
   @type         "ble_driver"
   @description  "BLE driver for Lovense Max: vibration motor and oscillating pneumatic air actuator"
@@ -59,6 +59,11 @@ defplugin LovenseMaxDriver do
     int last_toggle_ms    = 0
     int current_air_level = 0
     int current_period_ms = 2000
+
+    # Last speed, when it became 0, and whether a stroke was made since the pump last came to rest
+    int last_speed        = 0
+    int stopped_ms        = 0
+    int stroked           = 0
   end
 
   # Maps a 0-255 speed value to a 0-max_level motor command value.
@@ -82,7 +87,9 @@ defplugin LovenseMaxDriver do
 
     set_air_level config.air_min
 
-    $air_phase = 1
+    $air_phase  = 1
+    $last_speed = 0
+    $stroked    = 0
   end
 
   on :disconnect do
@@ -92,23 +99,42 @@ defplugin LovenseMaxDriver do
   on :speed_change with speed do
     speed |> map_speed() |> to_string() |> concat("Vibrate:", $_, ";") |> ble_write()
     $current_period_ms = map_osc_period(speed) if config.osc_speed_linked
+
+    # The first stroke comes half a period after the start.
+    $last_toggle_ms = millis() if speed > 0 and $last_speed == 0
+    $stopped_ms     = millis() if speed == 0 and $last_speed > 0
+    $last_speed     = speed
   end
 
   on :tick do
     int half_period
     int now
     int elapsed
+    int stroke_speed
 
-    return 0 unless config.osc_enabled
+    now          = millis()
+    stroke_speed = $last_speed
+    stroke_speed = 0 unless config.osc_enabled
+
+    # Stopped: back to air_min once, then no more strokes. Half a second after the stop, as firmware
+    # before 2.1.3 keeps one waiting write only: the air level would replace "Vibrate:0;".
+    if stroke_speed == 0 do
+      if $stroked == 1 and (now - $stopped_ms) >= 500 do
+        $stroked   = 0
+        $air_phase = 1
+        set_air_level config.air_min
+      end
+      return 0
+    end
 
     half_period = $current_period_ms / 2
-    now         = millis()
     elapsed     = now - $last_toggle_ms
 
     if elapsed >= half_period do
       $last_toggle_ms = now
 
       if $air_phase == 1 do
+        $stroked = 1
         set_air_level config.air_max
         $air_phase = 0
       else

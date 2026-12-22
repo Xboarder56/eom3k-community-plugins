@@ -8,7 +8,7 @@ deftest for PostOrgasmTorture do
   mock request_motor_control = () -> 0
   mock release_motor_control = () -> 0
   mock set_motor_speed = (int speed) -> 0
-  mock get_motor_speed = () -> 0
+  mock get_output_mode = () -> "plugin"
   mock millis = () -> 0
 
   describe "auto-edging start" do
@@ -92,31 +92,190 @@ deftest for PostOrgasmTorture do
   end
 
   describe "post-orgasm -> ramp down -> idle" do
-    test "releases control and resets once fully ramped down" do
+    test "ramps down, then hands the motor back 300 ms after speed 0" do
       config do
         bool enabled = true
         int auto_edging_minutes = 1
         int post_orgasm_seconds = 1
+        int ramp_down_step = 200
+        bool lock_during_post_orgasm = true
       end
 
       emit :mode_set with 1
       mock millis = () -> 60000
       emit :tick
       emit :orgasm_start
+      assert $locked == 1
 
-      mock millis = () -> 61000
-      mock get_motor_speed = () -> 0
+      mock millis = () -> 60999
       emit :tick
+      assert $state == 3
+      mock millis = () -> 61000
+      emit :tick
+      assert $state == 4
 
-      assert $state == 0
-      expect release_motor_control called
+      emit :tick
+      assert $ramp_speed == 55
+      expect set_motor_speed called == 2 times
+      emit :tick
+      expect set_motor_speed called with 0
+      assert $state == 5
       expect unlock_controls called
       expect notify called with "post-orgasm-torture: complete"
+
+      mock millis = () -> 61299
+      emit :tick
+      expect release_motor_control not called
+      mock millis = () -> 61300
+      emit :tick
+      expect release_motor_control called == 1 times
+      assert $state == 0
+
+      emit :tick
+      expect release_motor_control called == 1 times
     end
   end
 
-  describe "manual override" do
-    test "returning to manual mode aborts any in-progress sequence" do
+  describe "longest finish time" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int max_finish_minutes = 2
+        bool lock_during_permit = true
+      end
+
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+    end
+
+    test "with no orgasm detected it stops the motor, unlocks and says so" do
+      assert $state == 2
+      assert $locked == 1
+
+      mock millis = () -> 179999
+      emit :tick
+      assert $state == 2
+      expect set_motor_speed called == 1 times
+
+      mock millis = () -> 180000
+      emit :tick
+      expect set_motor_speed called with 0
+      expect unlock_controls called == 1 times
+      expect notify called with "post-orgasm-torture: time's up, motor stopped"
+      expect release_motor_control not called
+
+      mock millis = () -> 180300
+      emit :tick
+      expect release_motor_control called == 1 times
+      expect set_motor_speed called == 2 times
+      assert $state == 0
+    end
+
+    test "an orgasm detected once the time is over does not start the motor again" do
+      mock millis = () -> 180000
+      emit :tick
+      emit :orgasm_start
+      assert $state == 5
+      expect set_motor_speed called == 2 times
+    end
+
+    test "a clock that starts over ends it" do
+      mock millis = () -> 0
+      emit :tick
+      assert $state == 5
+    end
+  end
+
+  describe "ended from outside" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int post_orgasm_seconds = 5
+        bool lock_during_permit = true
+      end
+
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+      assert $state == 2
+    end
+
+    test "manual mode ends the sequence and unlocks" do
+      emit :mode_set with 0
+      assert $state == 0
+      expect unlock_controls called == 1 times
+      expect set_led_color called with 0, 0, 0
+
+      # A repeat does nothing more.
+      emit :mode_set with 0
+      expect unlock_controls called == 1 times
+    end
+
+    test "automatic mode in the hold time starts a new session and leaves the motor alone" do
+      emit :orgasm_start
+      assert $state == 3
+
+      mock get_output_mode = () -> "automatic"
+      emit :mode_set with 1
+      assert $state == 1
+      assert $phase_start_ms == 60000
+      expect unlock_controls called == 1 times
+
+      mock millis = () -> 70000
+      emit :tick
+      emit :tick
+      assert $state == 1
+      expect set_motor_speed called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "motor taken back without an event: ends, and sets no speed" do
+      emit :orgasm_start
+      mock get_output_mode = () -> "manual"
+      emit :tick
+      assert $state == 0
+      expect unlock_controls called == 1 times
+      expect set_motor_speed called == 1 times
+    end
+
+    test "turned off: the motor stops and is handed back" do
+      config do
+        bool enabled = false
+      end
+
+      emit :tick
+      expect set_motor_speed called with 0
+      expect unlock_controls called == 1 times
+      mock millis = () -> 60300
+      emit :tick
+      expect release_motor_control called == 1 times
+      assert $state == 0
+    end
+  end
+
+  describe "motor request refused" do
+    test "ends without locking or setting a speed" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        bool lock_during_permit = true
+      end
+
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      mock get_output_mode = () -> "manual"
+      emit :tick
+      assert $state == 0
+      expect set_motor_speed not called
+      expect lock_controls not called
+    end
+  end
+
+  describe "another lock" do
+    test "is not released when no lock of this plugin's own is on" do
       config do
         bool enabled = true
         int auto_edging_minutes = 1
@@ -125,10 +284,9 @@ deftest for PostOrgasmTorture do
       emit :mode_set with 1
       mock millis = () -> 60000
       emit :tick
-      assert $state == 2
-
       emit :mode_set with 0
       assert $state == 0
+      expect unlock_controls not called
     end
   end
 end
