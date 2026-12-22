@@ -96,7 +96,7 @@ Each of these ends with the valve off and the device in manual mode. Press autom
 - Turning the plugin off in a session.
 - Motor Min or Max Speed changed during a session, or Enhancement mode chosen, as soon as it would matter.
 - Another plugin taking the motor or lowering the speed, such as Dynamic Round Limits or
-  [Post-Orgasm Torture](../post-orgasm-torture). Do not combine them.
+  [Post-Orgasm Torture](../../features/post-orgasm-torture). Do not combine them.
 
 An orgasm does not stop it, as it does not stop the motor in automatic mode. Press STOP.
 

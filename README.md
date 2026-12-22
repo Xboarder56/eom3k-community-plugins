@@ -1,6 +1,6 @@
 # EOM3000 Community Plugins
 
-Plugins and Bluetooth drivers for the Maus-Tec Edge-o-Matic 3000, maintained alongside the
+Plugins for the Maus-Tec Edge-o-Matic 3000, maintained alongside the
 [EOM3000 community firmware](https://github.com/Xboarder56/eom3k-community-firmware).
 
 This is a community fork of [MausTec/eom-plugins](https://github.com/MausTec/eom-plugins). It is
@@ -14,7 +14,12 @@ firmware 2.1. The "Firmware" column says what each one needs.
 
 ## Plugins
 
-### Bluetooth drivers (`drivers/`)
+### Drivers (`drivers/`)
+
+A driver is a plugin that controls a piece of hardware. The folder says what a plugin is for; the
+plugin's `@type` says how the firmware runs it.
+
+#### Bluetooth toys
 
 A driver connects to a toy found with the device's Bluetooth scan and follows the device's motor
 speed.
@@ -29,15 +34,22 @@ speed.
 | [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial. STOP ends a zap only on firmware 2.1.3 or newer | 2.1.0-rc.4+ | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
 | [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
 
+#### Other hardware
+
+These do not use Bluetooth.
+
+| Plugin | What it controls | Firmware | From | Download |
+|---|---|---|---|---|
+| [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
+| [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
+| [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 250 BPM) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve. Unofficial, not connected with SeriousKit. **Untested on real hardware**: read its README first | 2.1.3+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
+
 ### Features (`features/`)
 
 | Plugin | What it does | Firmware | From | Download |
 |---|---|---|---|---|
 | [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community | [sensitivity-per-denial.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/sensitivity-per-denial.json) |
-| [magbound-lock](features/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
-| [opensmarttimer-lock](features/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
 | [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time. Runs the motor at Motor Max Speed with no stop at the limit: read its README first | 2.1 | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
-| [seriouskit-pulse](features/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 250 BPM) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve. Unofficial, not connected with SeriousKit. **Untested on real hardware**: read its README first | 2.1.3+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
 | [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec | [woah-there-buddy.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/woah-there-buddy.json) |
 
 Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runtime stress test) and
@@ -60,9 +72,9 @@ Do not use the `plugin.mtp` source: the device only runs the compiled file.
 
 To build them yourself instead, see [Building](#building).
 
-Feature plugins that drive an output ship turned off: turn them on in the plugin's settings
-(Plugin Settings on the device, or the web page). A driver works once its toy is paired and
-connected.
+Feature plugins and the drivers for other hardware that drive an output ship turned off: turn
+them on in the plugin's settings (Plugin Settings on the device, or the web page). A Bluetooth
+driver works once its toy is paired and connected.
 
 ## Building
 
@@ -86,7 +98,9 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 ## Writing a plugin
 
 - Start from a plugin of the same kind: [coyote](drivers/coyote) for a Bluetooth driver, or
-  [sensitivity-per-denial](features/sensitivity-per-denial) for a feature.
+  [sensitivity-per-denial](features/sensitivity-per-denial) for a feature. Put a plugin that
+  controls a piece of hardware under `drivers/`, and one that only changes behaviour under
+  `features/`.
 - `@platforms` says which firmware a plugin runs on. Plugins that use functions added by the
   community firmware point at a manifest in [`api/`](api) (for example
   `file:../../api/eom3k-2.1.0-rc.7.json`; the newest is `eom3k-2.1.3.json`); the firmware's
