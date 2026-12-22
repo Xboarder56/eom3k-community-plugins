@@ -13,7 +13,7 @@ Matches devices advertising with the `LVS-Max` name prefix (e.g. `LVS-Max20`).
 | Actuator | Protocol command | Notes |
 |----------|------------------|-------|
 | Vibration motor | `Vibrate:N;` (0–20) | Follows EoM speed signal |
-| Air pump | `Air:Level:N;` (0–5) | Oscillates between `airMin` and `airMax` via `tick` |
+| Air pump | `Air:Level:N;` (0–5) | Oscillates between `airMin` and `airMax` while the speed is above 0; at speed 0 it goes to `airMin` and stays there |
 
 ## Configuration
 
@@ -25,7 +25,7 @@ Matches devices advertising with the `LVS-Max` name prefix (e.g. `LVS-Max20`).
 | `oscPeriodMs` | 500–10000 | 2000 | Duration of one full inflate/deflate cycle (ms) |
 | `oscEnabled` | bool | true | Disable to stop oscillation (holds at `airMin`) |
 | `oscPeriodMinMs` | 200–10000 | 400 | Oscillation period at full vibration speed (ms); only used when `oscSpeedLinked` is enabled |
-| `oscSpeedLinked` | bool | false | Scale oscillation speed with the EoM speed signal (`oscPeriodMs` at idle → `oscPeriodMinMs` at full speed) |
+| `oscSpeedLinked` | bool | true | Scale oscillation speed with the EoM speed signal (`oscPeriodMs` at idle → `oscPeriodMinMs` at full speed) |
 
 ## Installation
 

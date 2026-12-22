@@ -94,6 +94,7 @@ deftest for LovenseMaxDriver do
         bool osc_enabled = false
       end
 
+      $last_speed = 128
       emit :tick
 
       expect ble_write not called
@@ -105,6 +106,7 @@ deftest for LovenseMaxDriver do
         int  osc_period_ms = 2000
       end
 
+      $last_speed = 128
       $last_toggle_ms    = 0
       $current_period_ms = 2000
       $air_phase         = 1
@@ -123,6 +125,7 @@ deftest for LovenseMaxDriver do
         int  air_max     = 4
       end
 
+      $last_speed = 128
       $last_toggle_ms    = 0
       $air_phase         = 1
       $current_period_ms = 2000

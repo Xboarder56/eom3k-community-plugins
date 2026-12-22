@@ -1,0 +1,133 @@
+# The air pump strokes only while the speed is above 0
+#
+# At speed 0 (STOP, a denial, the knob at 0) it goes to air_min once and stays there.
+
+deftest for LovenseMaxDriver do
+  mock ble_write = (string data) -> 0
+  mock log       = (string msg) -> 0
+
+  config do
+    bool osc_enabled      = true
+    bool osc_speed_linked = false
+    int  osc_period_ms    = 2000
+    int  air_min          = 1
+    int  air_max          = 4
+  end
+
+  describe "speed 0" do
+    test "no strokes after connecting until the speed is above 0" do
+      mock millis = () -> 0
+      emit :connect
+      expect ble_write called 2 times
+
+      mock millis = () -> 60000
+      emit :tick
+      emit :speed_change with 0
+      emit :tick
+      # "Vibrate:0;" is the only new write
+      expect ble_write called 3 times
+
+      # The first stroke comes half a period after the start.
+      emit :speed_change with 100
+      emit :tick
+      assert $air_phase == 1
+
+      mock millis = () -> 61000
+      emit :tick
+      assert $current_air_level == 4
+    end
+
+    test "goes to air_min once, half a second after the stop" do
+      mock millis = () -> 0
+      emit :connect
+      emit :speed_change with 100
+
+      mock millis = () -> 1000
+      emit :tick
+      assert $current_air_level == 4
+      # Battery, Air 1, Vibrate, Air 4
+      expect ble_write called 4 times
+
+      emit :speed_change with 0
+      expect ble_write called with "Vibrate:0;"
+
+      mock millis = () -> 1499
+      emit :tick
+      assert $current_air_level == 4
+      expect ble_write called 5 times
+
+      mock millis = () -> 1500
+      emit :tick
+      assert $current_air_level == 1
+      expect ble_write called 6 times
+
+      mock millis = () -> 9000
+      emit :tick
+      emit :tick
+      expect ble_write called 6 times
+    end
+
+    test "a 0 sent again does not put it off" do
+      mock millis = () -> 0
+      emit :connect
+      emit :speed_change with 100
+      mock millis = () -> 1000
+      emit :tick
+      emit :speed_change with 0
+
+      mock millis = () -> 1400
+      emit :speed_change with 0
+      mock millis = () -> 1500
+      emit :tick
+      assert $current_air_level == 1
+
+      # And the pump stays at rest when 0 comes again later.
+      mock millis = () -> 5000
+      emit :speed_change with 0
+      mock millis = () -> 9000
+      emit :tick
+      # Battery, Air 1, Vibrate:8, Air 4, Vibrate:0, Vibrate:0, Air 1, Vibrate:0
+      expect ble_write called 8 times
+    end
+
+    test "started again before the pump came to rest: it goes on" do
+      mock millis = () -> 0
+      emit :connect
+      emit :speed_change with 100
+      mock millis = () -> 1000
+      emit :tick
+      emit :speed_change with 0
+      mock millis = () -> 1200
+      emit :speed_change with 100
+
+      mock millis = () -> 2199
+      emit :tick
+      assert $current_air_level == 4
+      mock millis = () -> 2200
+      emit :tick
+      assert $current_air_level == 1
+      mock millis = () -> 3200
+      emit :tick
+      assert $current_air_level == 4
+    end
+  end
+
+  describe "oscillation turned off" do
+    test "holds at air_min" do
+      config do
+        bool osc_enabled = false
+      end
+
+      mock millis = () -> 1000
+      $last_speed = 128
+      $stroked           = 1
+      $air_phase         = 0
+      $current_air_level = 4
+
+      emit :tick
+      emit :tick
+      assert $current_air_level == 1
+      expect ble_write called 1 times
+    end
+  end
+end
