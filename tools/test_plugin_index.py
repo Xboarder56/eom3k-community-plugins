@@ -48,11 +48,11 @@ class Repo(unittest.TestCase):
         if listing is not None:
             (d / "listing.json").write_text(listing)
 
-    def build(self):
+    def build(self, program=None):
         self.n += 1
         self.out = pathlib.Path(self.tmp.name) / f"site{self.n}"
         with contextlib.redirect_stdout(io.StringIO()):
-            return pi.build(self.root, self.out)
+            return pi.build(self.root, self.out, program)
 
     def firmware(self, **more):
         return pi.firmware_needed(plugin(**more), pi.api_manifests(self.root))
@@ -103,6 +103,42 @@ class Repo(unittest.TestCase):
         self.add("features/smoke", plugin(name="smoke"), '{"list": false, "warning": ""}')
         self.assertEqual([p["name"] for p in self.build()], ["toy"])
         self.assertFalse((self.out / "smoke.json").exists())
+
+    # ---- memory ----
+
+    def program(self, body):
+        path = pathlib.Path(self.tmp.name) / "measure"
+        path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
+        path.chmod(0o755)
+        return path
+
+    def test_memory_is_optional(self):
+        self.add("drivers/toy", plugin())
+        self.assertNotIn("memory", self.build()[0])
+        self.assertNotIn("memory", pi.check(self.out)[0])
+
+    def test_memory(self):
+        self.add("drivers/toy", plugin())
+        self.add("features/calm", plugin(name="calm", type="feature"))
+        toy, calm = self.build(self.program("for i, f in enumerate(sys.argv[1:]): print(1000 + i, 200 * i, f)"))
+        self.assertEqual([toy["memory"], calm["memory"]], [{"data": 1000, "code": 0}, {"data": 1001, "code": 200}])
+        self.assertEqual(pi.check(self.out)[0]["memory"], toy["memory"])
+        self.assertNotIn("1000", (self.out / "device.txt").read_text())
+
+    def test_memory_not_measured(self):
+        self.add("drivers/toy", plugin())
+        for body in ("print('no such plugin', file=sys.stderr); sys.exit(1)", "pass", "print(1, 2, 'other.json')", "print(0, 0, sys.argv[1])"):
+            with self.subTest(body), self.assertRaisesRegex(pi.ListError, "memory"):
+                self.build(self.program(body))
+
+    def test_check_memory(self):
+        for bad in (None, 5, [], {}, {"data": 1}, {"data": 0, "code": 0}, {"data": "1", "code": 0}, {"data": True, "code": 0},
+                    {"data": 1, "code": -1}, {"data": 1.5, "code": 0}, {"data": 262145, "code": 0}, {"data": 1, "code": 0, "x": 0}):
+            with self.subTest(bad):
+                self.setUp()
+                self.site()
+                self.edit(memory=bad)
+                self.refused('"memory"')
 
     # ---- what fails the build ----
 

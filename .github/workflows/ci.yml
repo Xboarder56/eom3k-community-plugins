@@ -59,8 +59,15 @@ jobs:
       - name: Tests of the list tool
         run: python3 tools/test_plugin_index.py
 
+      # What each plugin takes of the device's memory: measured with the device's own loader.
+      - name: Program that measures a plugin's memory
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib
+          tools/plugin_memory/build.sh "$RUNNER_TEMP/plugin-memory"
+
       - name: Plugin list
-        run: python3 tools/plugin_index.py build dist/site
+        run: python3 tools/plugin_index.py build dist/site "$RUNNER_TEMP/plugin-memory"
 
       - name: Keep the plugin list
         uses: actions/upload-artifact@v4

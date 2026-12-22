@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the plugin list the device's web page shows (Plugins > Browse plugins), and check it.
 
-usage: python3 tools/plugin_index.py build [out_dir]     (default: dist/site)
+usage: python3 tools/plugin_index.py build [out_dir] [measuring program]     (default: dist/site, none)
        python3 tools/plugin_index.py check <dir>
 
 build: run `mt-sdk build` first. Writes <out_dir>/index.json and, next to it, every listed plugin as
@@ -15,6 +15,11 @@ by hand:
   file, path   the file next to index.json, and the plugin's folder in this repository
   warning    from the plugin's listing.json, what a user must know before installing it
   warning_id   its number, which is in the file too (compact_plugins.py)
+  memory     optional: what the plugin holds in the device's memory while it is loaded, in bytes.
+             "data" is ordinary memory, the one Free heap counts; "code" is its compiled code, in memory
+             that nothing else can use as long as there is room (about 25 KB for all plugins together).
+             Measured with the program tools/plugin_memory/build.sh makes, if one is given. A list
+             made without it is as valid: the page then says nothing about memory
 
 device.txt says the same for the device's own Update Plugins, which reads it a line at a time (the
 firmware's include/util/plugin_list.h): a first line "eom-plugins 1", then for each plugin its name,
@@ -36,6 +41,7 @@ import hashlib
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import zlib
 
@@ -46,6 +52,7 @@ FORMAT = 1
 LIST_MAX_BYTES = 65536
 LIST_MAX_PLUGINS = 100
 TEXT_MAX = 300
+MEMORY_MAX = 262144
 VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 FOLDER = re.compile(r"(drivers|features)/[A-Za-z0-9_-]+")
 GROUPS = ["Bluetooth toys", "Other hardware", "Features"]
@@ -194,7 +201,24 @@ def entry_problems(p):
     for key, most in (("size", compact_plugins.INSTALL_MAX), ("crc32", 0xFFFFFFFF)):
         if type(p.get(key)) is not int or not (key == "crc32" or p[key] > 0) or not 0 <= p[key] <= most:
             out.append(f'"{key}" is out of range')
+    if "memory" in p:
+        m = p["memory"]
+        if not isinstance(m, dict) or set(m) != {"data", "code"} or \
+                not all(type(n) is int and 0 <= n <= MEMORY_MAX for n in m.values()) or m["data"] == 0:
+            out.append('"memory" is not {"data": bytes, "code": bytes}')
     return out
+
+
+def measure(program, files):
+    """{file name: {"data", "code"}}: what each file, a path, takes once the device has loaded it."""
+    run = subprocess.run([str(program), *map(str, files)], capture_output=True, text=True)
+    found = {}
+    for line in run.stdout.splitlines():
+        data, code, path = line.split(" ", 2)
+        found[pathlib.Path(path).name] = {"data": int(data), "code": int(code)}
+    if run.returncode != 0 or set(found) != {f.name for f in files}:
+        raise ListError(f"the memory could not be measured: {run.stderr.strip() or run.returncode}")
+    return found
 
 
 def check(folder):
@@ -254,7 +278,7 @@ def check(folder):
     return plugins
 
 
-def build(root, out):
+def build(root, out, program=None):
     manifests = api_manifests(root)
     problems = []
     plugins = []
@@ -283,6 +307,10 @@ def build(root, out):
     out.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         (out / name).write_bytes(data)
+    if program is not None and plugins:
+        memory = measure(program, [out / p["file"] for p in plugins])
+        for p in plugins:
+            p["memory"] = memory[p["file"]]
     index = {"format": FORMAT, "plugins": plugins}
     (out / "index.json").write_text(json.dumps(index, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "device.txt").write_bytes(device_list(plugins).encode("ascii"))
@@ -291,9 +319,9 @@ def build(root, out):
 
 def main(argv):
     try:
-        if argv[:1] == ["build"] and len(argv) <= 2:
+        if argv[:1] == ["build"] and len(argv) <= 3:
             out = pathlib.Path(argv[1]) if len(argv) > 1 else ROOT / "dist" / "site"
-            plugins = build(ROOT, out)
+            plugins = build(ROOT, out, pathlib.Path(argv[2]).resolve() if len(argv) > 2 else None)
         elif argv[:1] == ["check"] and len(argv) == 2:
             out = pathlib.Path(argv[1])
             plugins = check(out)
@@ -305,7 +333,8 @@ def main(argv):
             print(f"::error::{line}")
         return 1
     for p in plugins:
-        print(f"{p['name']} {p['version']}  firmware {p['firmware']}+  {p['size']} bytes  {p['group']}" + ("  (warning)" if p["warning"] else ""))
+        print(f"{p['name']} {p['version']}  firmware {p['firmware']}+  {p['size']} bytes  {p['group']}" +
+              (f"  memory {p['memory']['data']} + {p['memory']['code']}" if "memory" in p else "") + ("  (warning)" if p["warning"] else ""))
     print(f"{len(plugins)} plugins listed, {(out / 'index.json').stat().st_size} bytes of list")
     return 0
 

@@ -182,6 +182,15 @@ files it names go on that site, each checked against its size, CRC-32 and SHA-25
 (as `pluginInstall` takes it), `sha256`, `file` (next to the list) and `path` (the folder in this
 repository). A change that an older firmware's page could not read needs a new `format`.
 
+**Memory (optional).** An entry may also have `memory`, in bytes: what the plugin holds while it is loaded.
+`data` is ordinary memory, the kind that "Free heap" on the device's web page counts. `code` is its compiled
+code, which goes to memory that nothing else can use; there are about 25 KB of that for all plugins together, and
+what no longer fits takes ordinary memory. CI measures both: `tools/plugin_memory/` loads the finished files with
+the firmware's own loader, as a 32-bit program that counts blocks as the device does. It gives up to 0.3 KB less
+than the firmware itself. A Bluetooth toy's driver is counted with one toy connected. Loading a plugin takes more for a moment, and so does a web request it makes. A list
+without `memory` is just as valid (another repository's, or one made without the program: `python3
+tools/plugin_index.py build` with no second argument); the web page then shows nothing about it.
+
 `device.txt`, next to it, says the same in a few bytes for the device itself (Update > Update Plugins
 on its screen, firmware 2.1.3 and later). `tools/plugin_index.py` writes both; its first lines describe the
 format.
