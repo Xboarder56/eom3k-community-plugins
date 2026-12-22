@@ -30,6 +30,7 @@ pilot-operated valve.
   vacuum.
 - **With the plugin off, automatic mode means constant suction.** The settings below make the motor
   output fully on. Before you connect a vibration motor again, put Motor Min and Max Speed back.
+  **The same if the plugin was not loaded or fails at the start: if the beats do not come, press STOP.**
 - **A valve that cannot follow the rhythm may stay open: constant suction.** Many will not follow
   1000 BPM ("Will your valve follow?", below).
 - Try every new setting with nobody attached first.
