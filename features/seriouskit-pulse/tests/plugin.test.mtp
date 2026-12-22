@@ -1,0 +1,510 @@
+# Tests for the SeriousKit Pulse feature plugin
+#
+# The plugin reads the clock through bytes_read_int (the low 16 bits), so that mock is the clock.
+# get_system_config gives 255 for every setting here, Update Frequency too: a step of about 4 ms.
+
+deftest for SeriouskitPulse do
+  mock millis = () -> 0
+  mock bytes_clear = (int out) -> 0
+  mock bytes_append_int = (int out, int value, int size) -> 0
+  mock bytes_read_int = (int data, int offset, int size) -> 0
+  mock get_motor_speed = () -> 0
+  mock get_motor_scale = () -> 0
+  mock get_output_mode = () -> "automatic"
+  mock get_system_config = (string key) -> "255"
+  mock request_motor_control = () -> 0
+  mock release_motor_control = () -> 0
+  mock set_motor_speed = (int speed) -> 0
+  mock set_motor_scale = (int percent) -> 0
+  mock notify = (string text) -> 0
+
+  describe "safety defaults" do
+    test "does nothing when turned off" do
+      emit :mode_set with 1
+      emit :tick with 0
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :speed_change with 255
+      emit :tick with 5000
+      emit :orgasm_denial with 600
+      emit :mode_set with 0
+      emit :tick with 5000
+      expect set_motor_scale not called
+      expect set_motor_speed not called
+      expect request_motor_control not called
+      expect notify not called
+    end
+
+    test "does nothing in manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
+      emit :tick with 0
+      emit :speed_change with 100
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :tick with 5000
+      expect set_motor_scale not called
+      expect request_motor_control not called
+      assert $active == 0
+    end
+  end
+
+  describe "start" do
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 100
+        int ramp_s = 120
+      end
+      emit :mode_set with 1
+    end
+
+    test "the valve is held off first, then the first beat is asked for" do
+      expect set_motor_scale called with 0
+      assert $phase == 0
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 119
+      emit :tick with 119
+      assert $phase == 0
+      expect set_motor_scale called == 1 times
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      assert $phase == 1
+      expect set_motor_scale called with 100
+      # 40 BPM, 50 %
+      assert $beat_len == 1500
+      assert $on_len == 750
+    end
+
+    test "the beat counts from when the motor is on, not from when it was asked for" do
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      # A cooldown is still running: the motor stays at 0.
+      mock get_motor_scale = () -> 100
+      mock bytes_read_int = (int data, int offset, int size) -> 4000
+      emit :tick with 4000
+      assert $phase == 1
+      mock bytes_read_int = (int data, int offset, int size) -> 4010
+      emit :speed_change with 255
+      assert $phase == 3
+      assert $on_ms == -10
+      mock bytes_read_int = (int data, int offset, int size) -> 4030
+      emit :tick with 4030
+      assert $on_ms == 20
+      assert $beat_ms == 20
+    end
+
+    test "a motor that is on without a report is timed all the same" do
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      mock get_motor_scale = () -> 100
+      mock get_motor_speed = () -> 255
+      mock bytes_read_int = (int data, int offset, int size) -> 210
+      emit :tick with 210
+      assert $phase == 3
+    end
+  end
+
+  describe "beats" do
+    # 60 BPM, 50 %: 1000 ms, 500 on. The valve goes on at 130.
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 60
+        int max_bpm = 60
+        int duty = 50
+        int ramp_s = 0
+      end
+      emit :mode_set with 1
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      mock get_motor_scale = () -> 100
+      mock bytes_read_int = (int data, int offset, int size) -> 130
+      emit :speed_change with 255
+      emit :tick with 130
+    end
+
+    test "off in time, on when the next beat is due" do
+      # The last tick that is in time: 2 steps, 10 ms and the last pass before the 500 are over.
+      mock bytes_read_int = (int data, int offset, int size) -> 550
+      emit :tick with 550
+      mock bytes_read_int = (int data, int offset, int size) -> 570
+      emit :tick with 570
+      mock bytes_read_int = (int data, int offset, int size) -> 590
+      emit :tick with 590
+      assert $phase == 3
+      mock bytes_read_int = (int data, int offset, int size) -> 605
+      emit :tick with 605
+      assert $phase == 4
+      expect set_motor_scale called == 3 times
+      expect set_motor_scale called with 0
+
+      mock get_motor_scale = () -> 0
+      emit :speed_change with 0
+      mock bytes_read_int = (int data, int offset, int size) -> 1129
+      emit :tick with 1129
+      assert $phase == 4
+      mock bytes_read_int = (int data, int offset, int size) -> 1140
+      emit :tick with 1140
+      assert $phase == 2
+      expect set_motor_scale called == 4 times
+      # The schedule goes on from when it was due, not from now.
+      assert $beat_ms == 10
+      mock get_motor_scale = () -> 100
+      mock bytes_read_int = (int data, int offset, int size) -> 1160
+      emit :speed_change with 255
+      assert $beat_ms == 10
+      assert $on_ms == -20
+    end
+
+    test "no new beat until the motor was seen at 0" do
+      mock bytes_read_int = (int data, int offset, int size) -> 630
+      emit :tick with 630
+      assert $phase == 4
+      mock get_motor_scale = () -> 0
+      mock bytes_read_int = (int data, int offset, int size) -> 1230
+      emit :tick with 1230
+      assert $phase == 4
+      emit :speed_change with 0
+      mock bytes_read_int = (int data, int offset, int size) -> 1240
+      emit :tick with 1240
+      # and for 60 ms after that
+      assert $phase == 4
+      mock bytes_read_int = (int data, int offset, int size) -> 1289
+      emit :tick with 1289
+      assert $phase == 4
+      mock bytes_read_int = (int data, int offset, int size) -> 1290
+      emit :tick with 1290
+      assert $phase == 2
+    end
+
+    test "after a hold-up the schedule starts again, with a full beat and break" do
+      mock bytes_read_int = (int data, int offset, int size) -> 3980
+      emit :tick with 3980
+      assert $phase == 4
+      emit :speed_change with 0
+      mock get_motor_scale = () -> 0
+      mock bytes_read_int = (int data, int offset, int size) -> 3990
+      emit :tick with 3990
+      assert $phase == 4
+      mock bytes_read_int = (int data, int offset, int size) -> 4040
+      emit :tick with 4040
+      assert $phase == 2
+      mock get_motor_scale = () -> 100
+      emit :speed_change with 255
+      assert $beat_ms == 0
+      assert $on_ms == 0
+    end
+
+    test "the clock starting over changes nothing" do
+      $last_ms = 65500
+      $on_ms = 100
+      mock bytes_read_int = (int data, int offset, int size) -> 14
+      emit :tick with 14
+      assert $on_ms == 150
+      assert $last_ms == 14
+      assert $phase == 3
+    end
+
+    test "a denial holds the valve off and starts afresh" do
+      $ramp_ms = 50000
+      emit :orgasm_denial with 600
+      assert $phase == 0
+      assert $ramp_ms == 0
+      expect set_motor_scale called with 0
+      expect request_motor_control not called
+    end
+  end
+
+  describe "rhythm" do
+    test "lowest BPM, both ends of the duty cycle" do
+      config do
+        int min_bpm = 20
+        int max_bpm = 20
+        int duty = 20
+        int ramp_s = 0
+      end
+      call plan()
+      assert $beat_len == 3000
+      assert $on_len == 600
+      config do
+        int min_bpm = 20
+        int max_bpm = 20
+        int duty = 80
+        int ramp_s = 0
+      end
+      call plan()
+      assert $on_len == 2400
+    end
+
+    test "highest BPM at 50 %" do
+      config do
+        int max_bpm = 250
+        int ramp_s = 0
+      end
+      call plan()
+      assert $beat_len == 240
+      assert $on_len == 120
+    end
+
+    test "slower where the valve would be on or off for less than four steps" do
+      config do
+        int max_bpm = 250
+        int duty = 20
+        int ramp_s = 0
+      end
+      call plan()
+      assert $beat_len == 600
+      assert $on_len == 120
+      config do
+        int max_bpm = 250
+        int duty = 80
+        int ramp_s = 0
+      end
+      call plan()
+      assert $beat_len == 600
+      assert $on_len == 480
+    end
+
+    test "from Min to Max BPM over the time set" do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 120
+        int ramp_s = 100
+      end
+      emit :mode_set with 1
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      assert $beat_len == 1500
+      mock get_motor_scale = () -> 100
+      emit :speed_change with 255
+      mock bytes_read_int = (int data, int offset, int size) -> 25060
+      emit :tick with 25060
+      assert $phase == 4
+      emit :speed_change with 0
+      mock get_motor_scale = () -> 0
+      mock bytes_read_int = (int data, int offset, int size) -> 25120
+      emit :tick with 25120
+      # A quarter of the way: 60 BPM.
+      assert $beat_len == 1000
+      mock get_motor_scale = () -> 100
+      emit :speed_change with 255
+      mock bytes_read_int = (int data, int offset, int size) -> 10000
+      emit :tick with 75536
+      emit :speed_change with 0
+      mock get_motor_scale = () -> 0
+      mock bytes_read_int = (int data, int offset, int size) -> 40000
+      emit :tick with 105536
+      assert $phase == 2
+      # Past the time set: Max BPM.
+      assert $beat_len == 500
+    end
+
+    test "Max BPM below Min BPM: Min BPM throughout" do
+      config do
+        int min_bpm = 100
+        int max_bpm = 50
+        int ramp_s = 100
+      end
+      call plan()
+      assert $beat_len == 600
+    end
+  end
+
+  describe "ends with the valve off" do
+    # In the middle of a beat.
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 60
+        int ramp_s = 0
+      end
+      emit :mode_set with 1
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      mock get_motor_scale = () -> 100
+      emit :speed_change with 255
+      emit :tick with 90
+      assert $phase == 3
+    end
+
+    test "turned off: takes the motor, sets 0, hands it back" do
+      config do
+        bool enabled = false
+      end
+      emit :tick with 90
+      # The mode is still automatic in this mock: the motor was not given, so nothing is set.
+      expect request_motor_control called == 1 times
+      expect set_motor_speed not called
+      assert $active == 0
+    end
+
+    test "another plugin with the motor loses it" do
+      mock get_output_mode = () -> "plugin"
+      emit :tick with 90
+      expect request_motor_control called == 1 times
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: another plugin took the motor"
+      assert $active == 0
+    end
+
+    test "another plugin's speed scale" do
+      mock get_motor_scale = () -> 85
+      emit :tick with 90
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: another plugin sets the speed"
+    end
+
+    test "a part voltage" do
+      emit :speed_change with 128
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: set Motor Min and Max Speed to 255"
+      assert $active == 0
+    end
+
+    test "STOP: the motor is at 0 already, nothing is taken" do
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
+      emit :speed_change with 0
+      emit :tick with 90
+      emit :tick with 90
+      expect request_motor_control not called
+      expect notify not called
+      assert $active == 0
+    end
+
+    test "manual mode in a beat: the motor is still on and is set to 0" do
+      mock get_output_mode = () -> "manual"
+      mock get_motor_speed = () -> 255
+      emit :mode_set with 0
+      emit :tick with 90
+      expect request_motor_control called == 1 times
+      emit :tick with 90
+      expect request_motor_control called == 1 times
+    end
+
+    test "a stop seen before its event" do
+      mock get_output_mode = () -> "manual"
+      emit :tick with 90
+      assert $active == 0
+      assert $check == 1
+      emit :mode_set with 0
+      emit :tick with 90
+      expect request_motor_control not called
+    end
+
+    test "automatic mode again after a stop starts from the beginning" do
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $active == 1
+      assert $check == 0
+      assert $phase == 0
+    end
+  end
+
+  describe "motor settings" do
+    test "not 255: no beat, a message, manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_system_config = (string key) -> "128"
+      emit :mode_set with 1
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      expect set_motor_scale called == 1 times
+      expect set_motor_scale called with 0
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: set Motor Min and Max Speed to 255"
+      assert $active == 0
+    end
+
+    test "Enhancement mode does not stop at the limit: no beat, a message, manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_system_config = (string key) -> "3"
+      emit :mode_set with 1
+      mock bytes_read_int = (int data, int offset, int size) -> 30
+      emit :tick with 30
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      mock bytes_read_int = (int data, int offset, int size) -> 90
+      emit :tick with 90
+      mock bytes_read_int = (int data, int offset, int size) -> 120
+      emit :tick with 120
+      expect get_system_config called with "vibration_mode"
+      expect set_motor_scale called == 1 times
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: Enhancement mode has no limit"
+      assert $active == 0
+    end
+
+    test "Enhancement mode chosen in the session: stopped when it passes the limit" do
+      config do
+        bool enabled = true
+      end
+      emit :orgasm_permit with 600
+      expect request_motor_control not called
+      emit :mode_set with 1
+      emit :orgasm_permit with 600
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: Enhancement mode has no limit"
+      assert $active == 0
+    end
+
+    test "turned on in the middle of a session: starts with the valve off" do
+      config do
+        bool enabled = true
+      end
+      emit :tick with 0
+      assert $active == 1
+      assert $phase == 0
+      expect set_motor_scale called with 0
+    end
+  end
+end
