@@ -14,6 +14,7 @@ by hand:
   size, crc32, sha256   of the file; crc32 as the device's pluginInstall takes it
   file, path   the file next to index.json, and the plugin's folder in this repository
   warning    from the plugin's listing.json, what a user must know before installing it
+  warning_id   its number, which is in the file too (compact_plugins.py)
 
 listing.json stands next to plugin.mtp and has exactly two members: "list" (false: a test plugin that
 is not offered) and "warning" (a text, "" if there is nothing to warn of). A plugin without one fails
@@ -45,8 +46,7 @@ FOLDER = re.compile(r"(drivers|features)/[A-Za-z0-9_-]+")
 GROUPS = ["Bluetooth toys", "Other hardware", "Features"]
 
 
-class ListError(Exception):
-    """One or more problems, a line each."""
+ListError = compact_plugins.PluginError
 
 
 def version_key(version):
@@ -116,19 +116,6 @@ def firmware_needed(doc, manifests):
     return needed
 
 
-def read_listing(folder):
-    try:
-        listing = json.loads((folder / "listing.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise ListError('no listing.json: add one, {"list": true, "warning": ""} (see README.md, "Writing a plugin")') from None
-    except ValueError as e:
-        raise ListError(f"listing.json is not valid JSON: {e}") from None
-    if not isinstance(listing, dict) or set(listing) != {"list", "warning"} or \
-            not isinstance(listing["list"], bool) or not isinstance(listing["warning"], str):
-        raise ListError('listing.json must be {"list": true or false, "warning": "a text, or empty"}')
-    return listing
-
-
 def group_of(folder, doc):
     if doc.get("type") == "ble_driver":
         return GROUPS[0]
@@ -144,6 +131,7 @@ def entry_for(folder, doc, data, warning, manifests):
         "description": doc.get("description") or "",
         "author": doc.get("author") or "",
         "warning": warning,
+        "warning_id": doc["warning_id"],
         "firmware": firmware_needed(doc, manifests),
         "permissions": doc.get("permissions") or [],
         "size": len(data),
@@ -157,7 +145,7 @@ def entry_for(folder, doc, data, warning, manifests):
 def entry_problems(p):
     """What the page would refuse in one entry (or show badly)."""
     out = []
-    for key in ("name", "title", "version", "group", "description", "author", "warning", "firmware", "sha256", "file", "path"):
+    for key in ("name", "title", "version", "group", "description", "author", "warning", "warning_id", "firmware", "sha256", "file", "path"):
         text = p.get(key)
         if not isinstance(text, str) or len(text) > TEXT_MAX or not (text == "" or text.isprintable()):
             out.append(f'"{key}" is not a text of at most {TEXT_MAX} characters on one line')
@@ -174,6 +162,8 @@ def entry_problems(p):
         out.append(f'"group" is none of {GROUPS}')
     if not FOLDER.fullmatch(p["path"]):
         out.append('"path" is not a plugin folder')
+    if p["warning_id"] != compact_plugins.warning_id(p["warning"]):
+        out.append('"warning_id" is not the number of "warning"')
     perms = p.get("permissions")
     if not isinstance(perms, list) or not all(isinstance(x, str) for x in perms):
         out.append('"permissions" is not a list of texts')
@@ -216,9 +206,15 @@ def check(folder):
             elif len(data) != p["size"] or zlib.crc32(data) != p["crc32"] or hashlib.sha256(data).hexdigest() != p["sha256"]:
                 bad.append("its file is not the one the list describes")
             else:
-                doc = json.loads(data)
-                if (doc.get("name"), doc.get("version"), doc.get("permissions") or []) != (p["name"], p["version"], p["permissions"]):
-                    bad.append("the file's name, version or permissions are not the list's")
+                try:
+                    doc = compact_plugins.parse_plugin(data.decode("utf-8"))
+                    said = [doc.get("name"), doc.get("version"), doc.get("permissions") or [], doc.get("warning_id")]
+                    if said != [p["name"], p["version"], p["permissions"], p["warning_id"]]:
+                        bad.append("the file's name, version, permissions or warning are not the list's")
+                except ValueError as e:
+                    bad.append(f"its file: {e}")
+                except ListError as e:
+                    bad.append(f"its file: {e}")
         problems += [f"{name}: {b}" for b in bad]
     extra = {str(f.relative_to(folder)) for f in folder.rglob("*") if not f.is_dir() or f.is_symlink()} - expected
     problems += [f"{f}: does not belong on the site" for f in sorted(extra)]
@@ -234,11 +230,10 @@ def build(root, out):
     files = {}
     if out.exists() and any(out.iterdir()):
         raise ListError(f"{out} is not empty: give a new folder")
-    for src, doc, data in compact_plugins.built(root, problems):
+    for src, doc, data, listing in compact_plugins.built(root, problems):
         folder = src.parent.parent
         rel = folder.relative_to(root).as_posix()
         try:
-            listing = read_listing(folder)
             if not listing["list"]:
                 print(f"{doc['name']}: not listed (listing.json)")
                 continue

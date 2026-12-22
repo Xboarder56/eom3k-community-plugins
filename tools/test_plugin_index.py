@@ -104,6 +104,42 @@ class Repo(unittest.TestCase):
                 self.add("drivers/toy", plugin(), text)
                 self.fails("listing.json")
 
+    def test_a_member_twice(self):
+        # The device reads the first "permissions", whatever its letter case; most readers the last.
+        text = json.dumps(plugin(permissions=["ble:write"]))
+        for more in ('"permissions": ["net:http"]', '"Permissions": ["net:http"]', '"\\u0070ermissions": ["net:http"]', '"Version": "9.9.9"', '"note": 1, "note": 2', '"config": {"a": {"x": 1, "x": 2}}'):
+            for where in ("first", "last"):
+                with self.subTest(more, where=where):
+                    self.setUp()
+                    self.add("drivers/toy", plugin())
+                    both = "{" + more + ", " + text[1:] if where == "first" else text[:-1] + ", " + more + "}"
+                    (self.root / "drivers/toy/dist/plugin.json").write_text(both)
+                    self.fails("twice|capitals")
+        # Harmless: inside another member.
+        self.setUp()
+        self.add("drivers/toy", plugin(config={"permissions": {"type": "bool", "default": True}, "Name": {"type": "int", "default": 1}}))
+        self.assertEqual(self.build()[0]["permissions"], ["ble:write"])
+
+    def test_check_a_member_twice(self):
+        self.site()
+        data = (self.out / "toy.json").read_bytes()[:-1] + b',"Permissions":["net:http"]}'
+        (self.out / "toy.json").write_bytes(data)
+        self.edit(size=len(data), crc32=pi.zlib.crc32(data), sha256=pi.hashlib.sha256(data).hexdigest())
+        self.refused("its file: members with capitals")
+
+    def test_warning_number(self):
+        self.add("drivers/toy", plugin(warning_id="ffffffff"), '{"list": true, "warning": "Untested on real hardware."}')
+        self.add("drivers/calm", plugin(name="calm"))
+        plugins = {p["name"]: p for p in self.build()}
+        file = json.loads((self.out / "toy.json").read_text())
+        self.assertRegex(file["warning_id"], "^[0-9a-f]{8}$")
+        self.assertNotEqual(file["warning_id"], "ffffffff")
+        self.assertEqual(plugins["toy"]["warning_id"], file["warning_id"])
+        self.assertEqual(list(file)[:4], ["name", "display_name", "version", "warning_id"])
+        self.assertEqual((plugins["calm"]["warning_id"], json.loads((self.out / "calm.json").read_text())["warning_id"]), ("", ""))
+        self.edit(warning="Another one.")
+        self.refused('"warning_id"')
+
     def test_bad_texts(self):
         for more in ({"version": "1.2"}, {"version": None}, {"description": "two\nlines"}, {"description": "‮evil"}, {"description": "x" * 301}, {"platforms": ["@eom"]}, {"platforms": None}):
             with self.subTest(more):

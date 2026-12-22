@@ -145,6 +145,10 @@ your plugin is in it a few minutes later. What it shows comes from your plugin:
 ```
 
 `"warning": ""` if there is nothing to warn of; `"list": false` keeps a test plugin out of the list.
+The warning stays with the plugin: the page shows it every time before the plugin is installed or
+updated, so "Untested on real hardware" goes away only when you take it out of `listing.json`. An
+update with a new warning, or one that asks for more permissions than the installed version, is never
+installed by "Update all": it is left for the user to look at.
 
 MTP looks a lot like Elixir: plugins are chains of actions that transform data through pipes.
 
@@ -170,7 +174,7 @@ plugin list"); it needs Settings > Pages > Source set to "GitHub Actions", once.
 files it names go on that site, each checked against its size, CRC-32 and SHA-256 first.
 
 `index.json` has `format` (1) and `plugins`, each with `name`, `title`, `version`, `group`,
-`description`, `author`, `warning`, `firmware` (the oldest it runs on), `permissions`, `size`, `crc32`
+`description`, `author`, `warning`, `warning_id` (its CRC-32, also in the file), `firmware` (the oldest it runs on), `permissions`, `size`, `crc32`
 (as `pluginInstall` takes it), `sha256`, `file` (next to the list) and `path` (the folder in this
 repository). A change that an older firmware's page could not read needs a new `format`.
 
