@@ -14,7 +14,7 @@ the `LVS-` name prefix and sends `Vibrate:N;` commands over the Lovense TX chara
 > generic driver. Plugin matching is first-come-first-served; both sharing the `LVS-`
 > prefix will cause one to silently win.
 
-Speed range is 0–20. The mapping is linear with the max configurable via `maxLevel` in
+Speed range is 0–20. The mapping is linear with the max configurable via `max_level` in
 plugin config (default 20).
 
 On connect a `Battery;` command is sent to the device. The response is currently not available
@@ -22,8 +22,8 @@ to the plugin system. This is a TODO note for future us.
 
 ## Installation
 
-Copy the `lovense/` folder into `plugins/` on your SD card and restart.
-Enable Bluetooth, then scan and pair from Network Settings.
+See [Installing a plugin](../../README.md#installing-a-plugin). Then turn on Networking > Enable
+Bluetooth on the device, and pair the toy from Networking > Scan for Devices.
 
 ## License
 

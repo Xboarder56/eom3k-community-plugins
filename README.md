@@ -22,11 +22,11 @@ speed.
 | Plugin | Device | Firmware | From | Download |
 |---|---|---|---|---|
 | [lovense](drivers/lovense) | Lovense toys with one vibration motor | 2.0.2+ | Maus-Tec | [lovense-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-driver.json) |
-| [lovense-edge](drivers/lovense-edge) | Lovense Edge and Edge 2 (two motors) | 2.0.2+ | Maus-Tec | [lovense-edge-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-edge-driver.json) |
-| [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air) | 2.0.2+ | Maus-Tec | [lovense-max-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-max-driver.json) |
-| [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation) | 2.0.2+ | Maus-Tec | [lovense-nora-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-nora-driver.json) |
+| [lovense-edge](drivers/lovense-edge) | Lovense Edge and Edge 2 (two motors). **Firmware older than 2.1.3: it may keep running after STOP. Switch the toy off to stop it** | 2.0.2+ | Maus-Tec | [lovense-edge-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-edge-driver.json) |
+| [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air). **Firmware older than 2.1.3: it may keep running after STOP. Switch the toy off to stop it** | 2.0.2+ | Maus-Tec | [lovense-max-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-max-driver.json) |
+| [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation). **Firmware older than 2.1.3: it may keep running after STOP. Switch the toy off to stop it** | 2.0.2+ | Maus-Tec | [lovense-nora-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-nora-driver.json) |
 | [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec | [nobra-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/nobra-driver.json) |
-| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial | 2.1.0-rc.4+ | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
+| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim, with patterns and a zap on denial. STOP ends a zap only on firmware 2.1.3 or newer | 2.1.0-rc.4+ | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
 | [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
 
 ### Features (`features/`)
@@ -36,7 +36,7 @@ speed.
 | [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community | [sensitivity-per-denial.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/sensitivity-per-denial.json) |
 | [magbound-lock](features/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
 | [opensmarttimer-lock](features/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
-| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time | 2.1 | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
+| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session that permits orgasm, then keeps going for a set time. Runs the motor at full speed: read its README first | 2.1 | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
 | [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec | [woah-there-buddy.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/woah-there-buddy.json) |
 
 Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runtime stress test) and
@@ -88,9 +88,9 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
   [sensitivity-per-denial](features/sensitivity-per-denial) for a feature.
 - `@platforms` says which firmware a plugin runs on. Plugins that use functions added by the
   community firmware point at a manifest in [`api/`](api) (for example
-  `file:../../api/eom3k-2.1.0-rc.7.json`); the firmware's
+  `file:../../api/eom3k-2.1.0-rc.7.json`; the newest is `eom3k-2.1.3.json`); the firmware's
   [plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md)
-  describes those functions.
+  describes those functions, and lists the traps of the plugin language.
 - Put tests under the plugin's `tests/` folder and keep them passing. Every push and pull request
   runs `mt-sdk build` and `mt-sdk test`.
 - Default to off, and stop every output the plugin started when it is turned off, unloaded or
