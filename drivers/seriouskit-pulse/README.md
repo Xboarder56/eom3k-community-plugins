@@ -1,9 +1,9 @@
 # SeriousKit Pulse
 
-Feature plugin for the Edge-o-Matic 3000. **Requires the community firmware 2.2.0 or later.**
+Feature plugin for the Edge-o-Matic 3000. **Requires the community firmware 2.1.3 or later.**
 It switches the motor output on and off at a set rhythm, for a 12 V solenoid valve connected there
 instead of a vibration motor. The firmware makes the pulses, up to 1000 beats a minute. On older
-firmware the plugin does not pulse: it says so and ends automatic mode.
+firmware the plugin does not pulse: it says so and holds the motor off.
 
 **Unofficial: not connected with SeriousKit or its maker.** It suits any machine with a 12 V
 pilot-operated valve.
@@ -19,7 +19,12 @@ pilot-operated valve.
   output off, and that has to release the suction. Check it before anyone is attached: pull the valve's
   plug with the pumps running. If the suction stays, connect the valve the other way round or do not
   use this plugin.
-- **STOP stops only the valve. The pumps keep running.** Have their switch within reach too.
+- **STOP switches only what hangs on the motor output: this valve. The pumps keep running.** Have their
+  switch within reach too.
+- **A second hose with constant suction stays on after STOP.** Some machines have one that holds the cup
+  on, next to the one that the valve pulses. It does not go through this valve, so the device cannot
+  release it. It needs a release of its own (a vent, or a fitting you can pull off) that you can reach
+  while the cup is on.
 - **Limit the vacuum** with a regulator or relief valve on the machine itself, and keep a quick release
   (a fitting you can pull off, or a vent you can open) within reach. The device does not measure the
   vacuum.
@@ -40,7 +45,7 @@ the cooldown runs, and then the pulses start again. STOP and the sensor checks w
 
 ## What you need
 
-- Firmware 2.2.0 or later.
+- Firmware 2.1.3 or later.
 - The valve's 12 V coil in place of the motor, on the motor output. A coil needs a diode across it
   (the band towards plus), unless the valve has one built in. Compare the coil's current with what the
   motor output and the power supply can give; if you are not sure, let the output switch a relay or
@@ -125,13 +130,6 @@ An orgasm does not stop it, as it does not stop the motor in automatic mode. Pre
 To read Motor Min Speed, Motor Max Speed and Vibration Mode it asks for `syscfg:read`. That covers all
 the device's settings except the Wi-Fi password; there is no narrower one. The plugin reads only
 those three, and it has no network access.
-
-## Changes
-
-- **0.2.0** (firmware 2.2.0): the firmware makes the pulses. Up to 1000 BPM instead of 250, at every duty
-  cycle, with exact times on and off. Switching to manual, and turning the plugin off, switch the valve
-  off at once instead of a moment later.
-- **0.1.0** (firmware 2.1.3): first version, 20 to 250 BPM.
 
 ## License
 
