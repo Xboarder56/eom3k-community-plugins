@@ -139,6 +139,40 @@ deftest for CoyoteDriver do
       emit :ble_read with 1
     end
 
+    # The device's clock turns negative after 24.8 days: 1 s into the zap here.
+    test "a zap ends across the clock's turn, and frames go on after it" do
+      config do
+        int mode = 3
+        int channel_a_limit = 50
+        int punishment_seconds = 2
+      end
+
+      emit :tick with 2147480000
+      mock millis = () -> 2147482648
+      emit :orgasm_denial with 300
+      emit :tick with 2147482748
+      assert $last_str_a == 50
+      emit :tick with -2147482000
+      assert $punish_ms == 0
+      emit :tick with -2147481800
+      assert $last_str_a == 0
+      emit :speed_change with 255
+      emit :tick with -2147481600
+      assert $last_str_a == 50
+    end
+
+    test "a toy that connects after the clock's turn gets frames" do
+      config do
+        int mode = 1
+        int channel_a_limit = 50
+      end
+
+      emit :tick with -2000000000
+      emit :speed_change with 255
+      emit :tick with -1999999800
+      assert $last_str_a == 50
+    end
+
     test "mode 2 stays silent on motor speed and zaps for punishment_seconds on orgasm_denial" do
       config do
         int mode = 2
@@ -158,14 +192,14 @@ deftest for CoyoteDriver do
 
       mock millis = () -> 1000
       emit :orgasm_denial with 300
-      assert $punish_until_ms == 3000
+      assert $punish_ms == 2000
 
       emit :tick with 1500
       assert $last_str_a == 50
       expect ble_write_no_response called == 3 times
 
       emit :tick with 3100
-      assert $punish_until_ms == 0
+      assert $punish_ms == 0
       assert $last_str_a == 0
       expect ble_write_no_response called == 4 times
     end
@@ -227,7 +261,7 @@ deftest for CoyoteDriver do
       emit :orgasm_denial with 300
       emit :mode_set with 1
       emit :mode_set with 2
-      assert $punish_until_ms == 3000
+      assert $punish_ms == 2000
     end
 
     test "manual mode with the motor on goes on following it" do

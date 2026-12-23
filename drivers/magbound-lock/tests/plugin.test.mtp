@@ -1036,6 +1036,32 @@ deftest for MagboundLock do
   end
 
   describe "game and motor" do
+    # The device's clock turns negative after 24.8 days: 20 s into the finish phase here.
+    test "the finish phase ends across the clock's turn, and so does the motor's stop" do
+      config do
+        bool enabled = true
+        string host = "t.local"
+        int game_goal = 2
+        int lock_min = 0
+        bool orgasm_unlock = true
+        int finish_max_s = 60
+      end
+
+      mock millis = () -> 2147463648
+      emit :mode_set with 1
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 310
+      assert $game == 2
+      emit :tick with 2147473648
+      assert $game == 2
+      emit :tick with -2147443648
+      assert $game == 3
+      expect set_motor_speed called with 0
+      emit :tick with -2147443048
+      assert $game == 0
+      expect release_motor_control called
+    end
+
     test "Unlock After Orgasm: motor at full until Max Finish s, then stop, hand back, unlock" do
       config do
         bool enabled = true

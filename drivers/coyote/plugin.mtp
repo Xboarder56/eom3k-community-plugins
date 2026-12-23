@@ -18,7 +18,7 @@
 #
 defplugin CoyoteDriver do
   @display_name "DG-Lab Coyote 3"
-  @version      "0.1.1"
+  @version      "0.1.2"
   @sdk_version  "~> 1.1.0"
   @type         "ble_driver"
   @description  "BLE driver for DG-Lab Coyote 3.0 dual-channel e-stim with patterns and denial zap"
@@ -56,7 +56,10 @@ defplugin CoyoteDriver do
   globals do
     int ready = 0
     int speed = 0
-    int punish_until_ms = 0
+    # A zap: since when, and how long (0: none). Not the time it ends: the device's clock turns negative
+    # after 24.8 days on, and an end past that moment never came.
+    int punish_at_ms = 0
+    int punish_ms = 0
     int last_tx_ms = 0
     int tick_idx = 0
     int zero_bursts = 0
@@ -164,7 +167,7 @@ defplugin CoyoteDriver do
   on :connect do
     $ready = 0
     $speed = 0
-    $punish_until_ms = 0
+    $punish_ms = 0
     $last_tx_ms = 0
     $tick_idx = 0
     $zero_bursts = 0
@@ -210,7 +213,7 @@ defplugin CoyoteDriver do
   on :disconnect do
     $ready = 0
     $speed = 0
-    $punish_until_ms = 0
+    $punish_ms = 0
     $zero_bursts = 0
     log("coyote: disconnected")
   end
@@ -224,7 +227,8 @@ defplugin CoyoteDriver do
 
   on :orgasm_denial with level do
     if config.mode >= 2 do
-      $punish_until_ms = millis() + (config.punishment_seconds * 1000)
+      $punish_at_ms = millis()
+      $punish_ms = config.punishment_seconds * 1000
       $zero_bursts = 2
     end
   end
@@ -233,8 +237,8 @@ defplugin CoyoteDriver do
   # tick sends strength 0. The speed is left alone: manual mode can keep the motor on, and a stop
   # sends speed 0 as well, before or after these.
   def end_zap() do
-    if $punish_until_ms > 0 do
-      $punish_until_ms = 0
+    if $punish_ms > 0 do
+      $punish_ms = 0
       $zero_bursts = 2
     end
   end
@@ -262,9 +266,14 @@ defplugin CoyoteDriver do
     int amp_a
     int freq_b
     int amp_b
+    int since
 
     return 0 if $ready == 0
-    return 0 if (now - $last_tx_ms) < 100
+    # Below 0: the clock has turned negative since. Then a frame is due.
+    since = now - $last_tx_ms
+    if since >= 0 and since < 100 do
+      return 0
+    end
     return 0 if ble_tx_busy() != 0
 
     lim_a = config.channel_a_limit
@@ -275,11 +284,13 @@ defplugin CoyoteDriver do
       return 0
     end
 
-    if $punish_until_ms > 0 do
-      if now < $punish_until_ms do
+    if $punish_ms > 0 do
+      # A little below 0: this tick was on its way when the denial came. Far below: the clock turned.
+      since = now - $punish_at_ms
+      if since < $punish_ms and since > -1000 do
         active = 255
       else
-        $punish_until_ms = 0
+        $punish_ms = 0
       end
     end
 

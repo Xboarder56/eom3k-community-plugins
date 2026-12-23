@@ -40,7 +40,7 @@
 #
 defplugin MagboundLock do
   @display_name "MagBound Lock"
-  @version      "0.3.0"
+  @version      "0.3.1"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Edging game and edge penalties for a MagBound lock timer on its stock firmware, over Wi-Fi"
@@ -86,7 +86,8 @@ defplugin MagboundLock do
     # 0 idle, 1 edging, 2 finishing, 3 stopping the motor
     int game = 0
     int edges = 0
-    int finish_end_ms = 0
+    int finish_at_ms = 0
+    int finish_len_ms = 0
     int added_ms = 0
     int pending_delta_ms = 0
     int pending_release = 0
@@ -94,7 +95,7 @@ defplugin MagboundLock do
     int inflight_delta_ms = 0
     int pending_start = 0
     int start_retries = 0
-    int stop_at_ms = 0
+    int stopped_ms = 0
     int shown_s = 0
     int pending_status = 0
     # Lock time left, from the timer's last reply, and when that reply came
@@ -424,11 +425,8 @@ defplugin MagboundLock do
 
   # Stop the motor; tick hands it back to the device 300 ms after at_ms.
   def stop_finish(int at_ms, string msg, string note) do
-    int stop_ms
-
     $game = 3
-    stop_ms = at_ms + 300
-    $stop_at_ms = stop_ms
+    $stopped_ms = at_ms
     set_motor_speed(0)
     toast(msg)
     log(note)
@@ -466,13 +464,18 @@ defplugin MagboundLock do
   # otherwise open the lock right away.
   def goal_reached() do
     int secs
-    int end_ms
+    int at
+    int len_ms
 
     if config.orgasm_unlock do
       secs = config.finish_max_s
       $game = 2
-      end_ms = millis() + (secs * 1000)
-      $finish_end_ms = end_ms
+      # Since when and how long, not the time it ends: the device's clock turns negative after
+      # 24.8 days on, and an end past that moment never came.
+      at = millis()
+      len_ms = secs * 1000
+      $finish_at_ms = at
+      $finish_len_ms = len_ms
       request_motor_control()
       set_motor_speed(255)
       $shown_s = secs
@@ -561,6 +564,7 @@ defplugin MagboundLock do
   on :tick with now do
     int kind
     int left_s
+    int since
 
     # Turned off: a running game ends (the motor is handed back and the lock
     # opened), then only the unlock and the motor hand-back go on. A time
@@ -590,13 +594,14 @@ defplugin MagboundLock do
     # Releasing control keeps whatever speed the motor has, the motor only
     # updates every 20-100 ms, and get_motor_speed() reports the requested
     # speed rather than the motor's, so wait a fixed time.
-    if $game == 2 and now >= $finish_end_ms do
-      stop_finish(now, "Time's up", "mb-lock: finish over")
-      return 0
-    end
-
     if $game == 2 do
-      left_s = round(($finish_end_ms - now + 499) / 1000)
+      since = now - $finish_at_ms
+      # Far below 0: the clock has turned negative since, and how long it ran is not known.
+      if since >= $finish_len_ms or since < -1000 do
+        stop_finish(now, "Time's up", "mb-lock: finish over")
+        return 0
+      end
+      left_s = round(($finish_len_ms - since + 499) / 1000)
       if left_s < $shown_s do
         # Count down at 30 s, 10 s, then every second from 5 s.
         if left_s == 30 or left_s == 10 or left_s <= 5 do
@@ -608,7 +613,10 @@ defplugin MagboundLock do
     end
 
     if $game == 3 do
-      return 0 if now < $stop_at_ms
+      since = now - $stopped_ms
+      if since < 300 and since > -1000 do
+        return 0
+      end
       $game = 0
       unlock()
       release_motor_control()
