@@ -107,6 +107,8 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 
 ## Writing a plugin
 
+Before you change a plugin, read [AGENTS.md](AGENTS.md): the rules that are easy to break, and what a push publishes.
+
 - Start from a plugin of the same kind: [coyote](drivers/coyote) for a Bluetooth driver, or
   [sensitivity-per-denial](features/sensitivity-per-denial) for a feature. Put a plugin that
   controls a piece of hardware under `drivers/`, and one that only changes behaviour under
