@@ -1,0 +1,368 @@
+# Tests for the SeriousKit Pulse feature plugin
+#
+# The plugin reads the clock through bytes_read_int (the low 16 bits), so that mock is the clock.
+# get_system_config gives 255 for every setting here. get_motor_pulse is the rhythm the firmware has:
+# where the plugin sets one, the mock says it back.
+# A rhythm on the way from Min to Max BPM is a fraction (40.0); the firmware takes the whole beats.
+
+deftest for SeriouskitPulse do
+  mock millis = () -> 0
+  mock bytes_clear = (int out) -> 0
+  mock bytes_append_int = (int out, int value, int size) -> 0
+  mock bytes_read_int = (int data, int offset, int size) -> 0
+  mock get_motor_speed = () -> 0
+  mock get_motor_pulse = () -> 0
+  mock set_motor_pulse = (int bpm, int duty) -> 1
+  mock get_output_mode = () -> "automatic"
+  mock get_system_config = (string key) -> "255"
+  mock request_motor_control = () -> 0
+  mock release_motor_control = () -> 0
+  mock set_motor_speed = (int speed) -> 0
+  mock notify = (string text) -> 0
+
+  describe "safety defaults" do
+    test "does nothing when turned off" do
+      emit :mode_set with 1
+      emit :tick with 0
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :tick with 5000
+      emit :orgasm_denial with 600
+      emit :orgasm_permit with 600
+      emit :mode_set with 0
+      emit :tick with 5000
+      expect set_motor_pulse not called
+      expect set_motor_speed not called
+      expect request_motor_control not called
+      expect notify not called
+    end
+
+    test "does nothing in manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
+      emit :tick with 0
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :tick with 5000
+      expect set_motor_pulse not called
+      expect request_motor_control not called
+      assert $active == 0
+    end
+  end
+
+  describe "start" do
+    test "the pulses are set before automatic mode can start the motor" do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 100
+        int duty = 60
+      end
+      mock get_motor_pulse = () -> 40
+      emit :mode_set with 1
+      expect set_motor_pulse called == 1 times
+      expect set_motor_pulse called with 40.0, 60
+      expect request_motor_control not called
+      expect notify not called
+      assert $active == 1
+      assert $bpm == 40
+    end
+
+    test "turned on in the middle of a session" do
+      config do
+        bool enabled = true
+      end
+      mock get_motor_pulse = () -> 40
+      emit :tick with 0
+      expect set_motor_pulse called == 1 times
+      assert $active == 1
+    end
+
+    test "Motor Min and Max Speed not 255: a message, manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_system_config = (string key) -> "128"
+      emit :mode_set with 1
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: set Motor Min and Max Speed to 255"
+      assert $active == 0
+    end
+
+    test "Enhancement mode does not stop at the limit: a message, manual mode" do
+      config do
+        bool enabled = true
+      end
+      mock get_system_config = (string key) -> "3"
+      emit :mode_set with 1
+      expect get_system_config called with "vibration_mode"
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: Enhancement mode has no limit"
+      assert $active == 0
+    end
+
+    test "no memory for the pulses: automatic mode does not run without them" do
+      config do
+        bool enabled = true
+      end
+      mock set_motor_pulse = (int bpm, int duty) -> 0
+      emit :mode_set with 1
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: not enough memory"
+      assert $active == 0
+    end
+
+    test "firmware that cannot pulse: the plugin takes the motor, sets 0 and keeps it" do
+      config do
+        bool enabled = true
+      end
+      # What an error in ask() leaves behind.
+      $can_pulse = 1
+      emit :mode_set with 1
+      expect set_motor_pulse not called
+      expect request_motor_control called == 1 times
+      expect set_motor_speed called with 0
+      expect release_motor_control not called
+      expect notify called with "SK Pulse stopped: it needs firmware 2.1.3 or newer"
+      assert $active == 0
+      mock get_output_mode = () -> "plugin"
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "the firmware is asked before a session, and only once" do
+      config do
+        bool enabled = true
+      end
+      mock get_output_mode = () -> "manual"
+      emit :tick with 0
+      assert $can_pulse == 2
+      expect get_motor_pulse called == 1 times
+      emit :tick with 0
+      expect get_motor_pulse called == 1 times
+    end
+
+    test "a stop at the same moment: the motor is off already, nothing is taken" do
+      config do
+        bool enabled = true
+      end
+      mock set_motor_pulse = (int bpm, int duty) -> 0
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 1
+      emit :mode_set with 0
+      emit :tick with 0
+      expect request_motor_control not called
+      expect notify not called
+      assert $active == 0
+    end
+  end
+
+  describe "rhythm" do
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 100
+        int max_bpm = 900
+        int duty = 50
+        int ramp_s = 40
+      end
+      mock get_motor_pulse = () -> 100
+      emit :mode_set with 1
+    end
+
+    test "from Min to Max BPM over the time set, only while the motor runs" do
+      mock bytes_read_int = (int data, int offset, int size) -> 10000
+      emit :tick with 10000
+      # The motor is not on yet.
+      assert $ramp_ms == 0
+      expect set_motor_pulse called == 1 times
+      mock get_motor_speed = () -> 255
+      mock bytes_read_int = (int data, int offset, int size) -> 20000
+      emit :tick with 20000
+      # A quarter of the way.
+      assert $ramp_ms == 10000
+      expect set_motor_pulse called with 300.0, 50
+      assert $bpm == 100
+    end
+
+    test "past the time set: Max BPM" do
+      mock get_motor_speed = () -> 255
+      $ramp_ms = 39990
+      mock bytes_read_int = (int data, int offset, int size) -> 20
+      emit :tick with 20
+      expect set_motor_pulse called with 900, 50
+      mock get_motor_pulse = () -> 900
+      $bpm = 900
+      mock bytes_read_int = (int data, int offset, int size) -> 40
+      emit :tick with 40
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      expect set_motor_pulse called == 2 times
+    end
+
+    test "said again only when it is another whole beat a minute" do
+      mock get_motor_speed = () -> 255
+      # 800 BPM in 40 s: one more every 50 ms.
+      mock bytes_read_int = (int data, int offset, int size) -> 40
+      emit :tick with 40
+      expect set_motor_pulse called == 1 times
+      mock bytes_read_int = (int data, int offset, int size) -> 60
+      emit :tick with 60
+      expect set_motor_pulse called == 2 times
+    end
+
+    test "a denial: Min BPM from the next beat on" do
+      mock get_motor_pulse = () -> 500
+      $bpm = 500
+      $ramp_ms = 20000
+      emit :orgasm_denial with 600
+      assert $ramp_ms == 0
+      expect set_motor_pulse called with 100.0, 50
+      expect request_motor_control not called
+    end
+
+    test "the clock starting over changes nothing" do
+      mock get_motor_speed = () -> 255
+      $last_ms = 65500
+      mock bytes_read_int = (int data, int offset, int size) -> 14
+      emit :tick with 14
+      assert $ramp_ms == 50
+      assert $last_ms == 14
+    end
+
+    test "a duty cycle changed in the session" do
+      config do
+        bool enabled = true
+        int min_bpm = 100
+        int max_bpm = 900
+        int duty = 30
+        int ramp_s = 40
+      end
+      emit :tick with 0
+      expect set_motor_pulse called with 100.0, 30
+      assert $duty == 30
+    end
+
+    test "Max BPM below Min BPM: Min BPM throughout" do
+      config do
+        bool enabled = true
+        int min_bpm = 300
+        int max_bpm = 50
+        int duty = 50
+        int ramp_s = 40
+      end
+      $ramp_ms = 600000
+      emit :tick with 0
+      expect set_motor_pulse called with 300, 50
+    end
+  end
+
+  describe "ends with the valve off" do
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 60
+        int ramp_s = 0
+        int max_bpm = 60
+      end
+      mock get_motor_pulse = () -> 60
+      emit :mode_set with 1
+      mock get_motor_speed = () -> 255
+      emit :tick with 0
+      assert $active == 1
+      expect request_motor_control not called
+    end
+
+    test "turned off: takes the motor" do
+      config do
+        bool enabled = false
+      end
+      emit :tick with 0
+      # The mode is still automatic in this mock: the motor was not given, so nothing is set.
+      expect request_motor_control called == 1 times
+      expect set_motor_speed not called
+      assert $active == 0
+    end
+
+    test "another plugin with the motor loses it: 0, and handed back" do
+      mock get_output_mode = () -> "plugin"
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: another plugin took the motor"
+      assert $active == 0
+    end
+
+    test "another plugin's pulses" do
+      mock get_motor_pulse = () -> 77
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: another plugin sets the pulses"
+    end
+
+    test "the pulses are gone" do
+      mock get_motor_pulse = () -> 0
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      assert $active == 0
+    end
+
+    test "a part voltage" do
+      mock get_motor_speed = () -> 128
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: set Motor Min and Max Speed to 255"
+      assert $active == 0
+    end
+
+    test "a motor speed lowered in the session: seen at the next denial, with the motor off" do
+      mock get_system_config = (string key) -> "100"
+      emit :tick with 0
+      expect request_motor_control not called
+      emit :orgasm_denial with 600
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: set Motor Min and Max Speed to 255"
+      assert $active == 0
+    end
+
+    test "Enhancement mode chosen in the session: stopped when it passes the limit" do
+      emit :orgasm_permit with 600
+      expect request_motor_control called == 1 times
+      expect notify called with "SK Pulse stopped: Enhancement mode has no limit"
+      assert $active == 0
+    end
+
+    test "STOP or manual mode: the firmware has set the motor to 0" do
+      mock get_output_mode = () -> "manual"
+      mock get_motor_pulse = () -> 0
+      mock get_motor_speed = () -> 0
+      emit :mode_set with 0
+      emit :tick with 0
+      expect request_motor_control not called
+      expect notify not called
+      assert $active == 0
+    end
+
+    test "a stop seen before its event" do
+      mock get_output_mode = () -> "manual"
+      mock get_motor_pulse = () -> 0
+      emit :tick with 0
+      assert $active == 0
+      emit :mode_set with 0
+      emit :tick with 0
+      expect request_motor_control not called
+    end
+
+    test "automatic mode again after a stop starts from the beginning" do
+      $ramp_ms = 5000
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $active == 1
+      assert $ramp_ms == 0
+      expect set_motor_pulse called == 2 times
+    end
+  end
+end

@@ -537,7 +537,7 @@
       "name": "get_system_config",
       "module": "config",
       "permission": "syscfg:read",
-      "description": "Read a system configuration value by key. It is text: a value of one digit counts as its character code in a calculation (9 as 57). @TODO This should return typed values.",
+      "description": "Read a system configuration value by key. It is text: a value of one digit counts as its character code in a calculation (9 as 57). The Wi-Fi password (wifi_key) is refused. @TODO This should return typed values.",
       "args": [
         {
           "name": "key",
@@ -740,7 +740,7 @@
       "name": "get_motor_speed",
       "module": "motor",
       "permission": "motor:read",
-      "description": "Read the current commanded motor speed. In automatic mode, with set_motor_scale applied.",
+      "description": "Read the current commanded motor speed. In automatic mode, with set_motor_scale applied. With set_motor_pulse, the speed of each beat's time on.",
       "returns": {
         "type": "int",
         "description": "Current motor speed (0-255)"
@@ -769,7 +769,7 @@
       "name": "release_motor_control",
       "module": "motor",
       "permission": "motor:write",
-      "description": "Release plugin motor control, returning the device to manual mode at the speed set last. Does nothing, with no error, unless this plugin has the motor (since 2.1.3): not in automatic or manual mode, nor after another plugin has taken the motor.",
+      "description": "Release plugin motor control, returning the device to manual mode at the speed set last, or with the motor off if set_motor_pulse was on. Does nothing, with no error, unless this plugin has the motor (since 2.1.3): not in automatic or manual mode, nor after another plugin has taken the motor.",
       "returns": {
         "type": "void"
       }
@@ -814,6 +814,47 @@
       "returns": {
         "type": "int",
         "description": "Percentage (0-100), 100 when none is set"
+      }
+    },
+    {
+      "name": "set_motor_pulse",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "Switch the motor output on and off at a steady rhythm. On is the speed the motor is set to, off is 0. It only interrupts a motor that runs: the arousal limit, cooldown, stops and everything else act as without it, and a new beat begins when automatic mode starts the motor again. In automatic mode for any plugin, in plugin mode for the one that has the motor. The device's own timer makes the edges, to about 1 ms. A change counts from the next beat; calling it again with the same values changes nothing. It ends in manual mode, with every stop, and when another plugin takes the motor or this one is turned off, removed, keeps failing or loses its toy: always with the motor off. The last plugin to set it counts. Toys, accessories and \"speed_change\" get the average instead of the pulses. Since 2.1.3.",
+      "args": [
+        {
+          "name": "bpm",
+          "type": "int",
+          "description": "Beats per minute, held to 20-1000"
+        },
+        {
+          "name": "duty",
+          "type": "int",
+          "description": "Percentage of each beat with the output on, held to 20-80"
+        }
+      ],
+      "returns": {
+        "type": "int",
+        "description": "1 if set, 0 if not: manual mode (so after every stop too), another plugin has the motor, or no memory"
+      }
+    },
+    {
+      "name": "end_motor_pulse",
+      "module": "motor",
+      "permission": "motor:write",
+      "description": "End this plugin's pulses. This does not stop the motor: it is then steadily on, at the speed it is set to. To end them with the motor off, end the session instead (request_motor_control, set_motor_speed 0, release_motor_control). Does nothing, with no error, if they are not this plugin's. Since 2.1.3.",
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "get_motor_pulse",
+      "module": "motor",
+      "permission": "motor:read",
+      "description": "Read the pulses of the motor output, whichever plugin set them. Since 2.1.3.",
+      "returns": {
+        "type": "int",
+        "description": "Beats per minute (20-1000), 0 when there are none"
       }
     },
     {
@@ -985,7 +1026,7 @@
       "name": "speed_change",
       "module": "system",
       "permission": null,
-      "description": "Fires when the motor speed changes, and with 0 on every stop, also if it was 0 already (since 2.1.3). A BLE driver also gets the present speed once after \"connect\".",
+      "description": "Fires when the motor speed changes, and with 0 on every stop, also if it was 0 already (since 2.1.3). A BLE driver also gets the present speed once after \"connect\". While a plugin pulses the motor (set_motor_pulse, since 2.1.3) it carries the average, speed times the percentage on, and comes when that changes, not with the beats.",
       "payload": [
         {
           "name": "speed",

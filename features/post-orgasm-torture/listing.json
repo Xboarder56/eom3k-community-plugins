@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "Runs the motor at Motor Max Speed for minutes, with no stop at the Arousal Limit. Its lock settings switch off the device's own STOP button. Read its README first."
+}
