@@ -307,8 +307,8 @@ class ThisRepository(unittest.TestCase):
         # The ones that nobody has tried say so before they are installed.
         for name in ("m1k-driver", "seriouskit-pulse"):
             self.assertRegex(plugins[name]["warning"], r"(?i)untested|not yet tried")
-        # It uses the user_stop event, which came with 2.1.3.
-        self.assertEqual(plugins["coyote-driver"]["firmware"], "2.1.3")
+        # It uses the user_stop event, which came with 2.1.3: the list names the test version that has it.
+        self.assertEqual(plugins["coyote-driver"]["firmware"], pi.FIRST_BUILD.get("2.1.3", "2.1.3"))
 
 
 if __name__ == "__main__":

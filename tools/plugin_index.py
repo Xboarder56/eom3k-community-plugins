@@ -108,6 +108,13 @@ def names_used(doc):
     return calls, set(events)
 
 
+# Firmware whose final version is still to come: the first test version that has all of its manifest.
+# The list then names that one, or a device with the test version would leave the plugin alone (a test
+# version counts as older than its final one). Take the line out some time after the final version is
+# out; until then it does no harm, as the final version is newer.
+FIRST_BUILD = {"2.1.3": "2.1.3-rc.4"}
+
+
 def firmware_needed(doc, manifests):
     """The oldest firmware the plugin runs on: what it declares, or newer if it uses a function or an
     event that came later. Older firmware loads it all the same and says nothing: a call it does not
@@ -135,6 +142,7 @@ def group_of(folder, doc):
 
 
 def entry_for(folder, doc, data, warning, manifests):
+    firmware = firmware_needed(doc, manifests)
     return {
         "name": doc["name"],
         "title": doc.get("display_name") or doc["name"],
@@ -144,7 +152,7 @@ def entry_for(folder, doc, data, warning, manifests):
         "author": doc.get("author") or "",
         "warning": warning,
         "warning_id": doc["warning_id"],
-        "firmware": firmware_needed(doc, manifests),
+        "firmware": FIRST_BUILD.get(firmware, firmware),
         "permissions": doc.get("permissions") or [],
         "size": len(data),
         "crc32": zlib.crc32(data),
