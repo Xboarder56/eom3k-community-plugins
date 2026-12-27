@@ -50,50 +50,44 @@ deftest for DynamicRoundLimits do
       mock millis = () -> 10000
       emit :mode_set with 1
       assert $round_start_s == 10
-      mock get_motor_speed = () -> 12
+      emit :round_start with 0
       emit :tick with 10020
-      assert $restart == 0
+      assert $round_start_s == 10
       mock millis = () -> 94000
       emit :orgasm_denial with 200
       assert $last_round_s == 84
       expect notify called with "Short round 84 s: rest 60 s, next round 85 %"
     end
 
-    test "a round that starts at motor 0 starts when the motor turns on" do
+    test "automatic mode in a pause that goes on: the round starts with the motor" do
       config do
         bool enabled = true
       end
       mock millis = () -> 10000
       emit :mode_set with 1
       emit :tick with 10500
-      assert $restart == 2
-      mock get_motor_speed = () -> 3
-      emit :tick with 13000
+      assert $round_start_s == 10
+      mock millis = () -> 13000
+      emit :round_start with 1
+      emit :tick with 13010
       assert $round_start_s == 13
-      assert $restart == 0
     end
 
     test "the cooldown is not part of the round" do
       config do
         bool enabled = true
       end
-      mock get_motor_speed = () -> 12
       emit :mode_set with 1
-      emit :tick with 20
+      emit :round_start with 0
       # First round 150 s: long, no rest.
       mock millis = () -> 150000
       emit :orgasm_denial with 200
       assert $last_round_s == 150
-      assert $restart == 1
-      # The motor is still on for a moment, then 0 for a 5 s cooldown, then on again.
-      emit :tick with 150010
-      assert $restart == 1
-      mock get_motor_speed = () -> 0
+      # A cooldown of 5 s, then the motor is on again.
       emit :tick with 150100
-      assert $restart == 2
-      emit :tick with 154000
-      mock get_motor_speed = () -> 10
-      emit :tick with 155000
+      assert $round_start_s == 150
+      mock millis = () -> 155000
+      emit :round_start with 1
       assert $round_start_s == 155
       # 97 s of motor time: short, although 102 s passed since the last denial.
       mock millis = () -> 252000
@@ -105,17 +99,28 @@ deftest for DynamicRoundLimits do
 
     test "rounds are measured while the plugin is off" do
       emit :mode_set with 1
-      mock get_motor_speed = () -> 12
-      emit :tick with 20
+      emit :round_start with 0
       mock millis = () -> 120000
       emit :orgasm_denial with 200
       assert $last_round_s == 120
       assert $round_start_s == 120
-      mock get_motor_speed = () -> 0
-      emit :tick with 120100
-      mock get_motor_speed = () -> 10
-      emit :tick with 123000
+      mock millis = () -> 123000
+      emit :round_start with 1
       assert $round_start_s == 123
+      expect request_motor_control not called
+    end
+
+    test "firmware without round_start: the round counts the cooldown too" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 150000
+      emit :orgasm_denial with 200
+      emit :tick with 155000
+      mock millis = () -> 252000
+      emit :orgasm_denial with 200
+      assert $last_round_s == 102
       expect request_motor_control not called
     end
   end

@@ -108,6 +108,9 @@ a session, it starts with the next automatic session.
 
 ## Firmware
 
+The firmware says when each round starts (`round_start`, from 2.1.3-rc.4 on). On earlier release
+candidates of 2.1.3 a round counts the cooldown before it too, so a few short rounds pass as long ones.
+
 Requires the community firmware **2.1.3 or later**, which adds the speed scale
 (`set_motor_scale`). It does not run on Maus-Tec's firmware. A plugin cannot check which functions
 the firmware has, so on older firmware Lower Speed would stop with an "unresolved function" error.

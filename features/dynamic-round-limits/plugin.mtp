@@ -6,8 +6,8 @@
 #
 # How it works:
 # - A round runs from the moment the motor starts in automatic mode (the session start, the end of
-#   a normal cooldown, or the end of one of this plugin's rests) to the denial. The firmware's
-#   cooldown is not part of it.
+#   a normal cooldown, or the end of one of this plugin's rests) to the denial. The firmware says
+#   when (round_start, from 2.1.3-rc.4 on). Its cooldown is not part of the round.
 # - After a denial, if the round was shorter than "Short Round s":
 #   - "Long Rest": the plugin takes the motor (request_motor_control), writes speed 0 and rests for
 #     "Rest s". Then it waits until arousal is at or below "Resume Level %" of the Arousal Limit
@@ -43,7 +43,7 @@
 #
 defplugin DynamicRoundLimits do
   @display_name "Dynamic Round Limits"
-  @version      "0.1.0"
+  @version      "0.1.1"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "After a short round, a long rest and a lower top speed for the next rounds"
@@ -91,8 +91,6 @@ defplugin DynamicRoundLimits do
     # 0 no rest; 1 resting (timed part); 3 timed part over, waiting for the resume level;
     # 2 an orgasm was reported, or the plugin turned off: hand back to manual on a later tick
     int resting = 0
-    # Round start detection: 0 done; 1 after a denial, wait for the motor at 0; 2 wait for it on
-    int restart = 0
     # Second (uptime) at which the current round started
     int round_start_s = 0
     # Length of the last round, seconds
@@ -134,7 +132,6 @@ defplugin DynamicRoundLimits do
         v = now + v
         $rest_until_s = v
         $resting = 1
-        $restart = 0
         $rest_start_s = now
         msg = concat(msg, ": rest ", to_string(config.rest_s), " s")
       end
@@ -207,7 +204,6 @@ defplugin DynamicRoundLimits do
     if mode == 0 do
       $session = 0
       $resting = 0
-      $restart = 0
       $acts = 0
       # The firmware puts the scale back to 100 % in manual mode and after a STOP.
       $scale = 100
@@ -215,14 +211,18 @@ defplugin DynamicRoundLimits do
 
     if mode == 1 do
       # A new session, the user pressing automatic, or this plugin's own start_automatic_control()
-      # after a rest. The round starts now, or when the motor first turns on if it starts at 0.
+      # after a rest. The round starts now (or, in a pause that goes on, with round_start).
       $session = 1
       $resting = 0
       $round_start_s = round(millis() / 1000)
-      $restart = 2
     end
 
     # mode 2 (a plugin holds the motor, for example this plugin's rest) keeps the session.
+  end
+
+  # Automatic mode has started the motor: at the session's start and after every cooldown.
+  on :round_start do
+    $round_start_s = round(millis() / 1000)
   end
 
   on :orgasm_denial do
@@ -242,10 +242,10 @@ defplugin DynamicRoundLimits do
       len = config.short_round_s
     end
     $last_round_s = len
-    # The next round starts when the motor comes back on after the cooldown; until that is seen
-    # the denial time stands in.
+    # The next round starts when the motor comes back on after the cooldown (round_start). Until
+    # then, and on firmware before 2.1.3-rc.4, the denial time stands in: the round then counts the
+    # cooldown too.
     $round_start_s = now
-    $restart = 1
 
     return 0 unless config.enabled
     return 0 if len >= config.short_round_s
@@ -268,21 +268,8 @@ defplugin DynamicRoundLimits do
 
   on :tick with now_ms do
     int now
-    int speed
 
     now = round(now_ms / 1000)
-
-    # Round start: the first motor-on reading after the cooldown (or after automatic started).
-    if $restart > 0 do
-      speed = get_motor_speed()
-      if speed == 0 do
-        $restart = 2
-      end
-      if $restart == 2 and speed > 0 do
-        $restart = 0
-        $round_start_s = now
-      end
-    end
 
     # Turned off: the firmware has put the speed back to 100 %. Not from here: another plugin may
     # have set its own scale since.
