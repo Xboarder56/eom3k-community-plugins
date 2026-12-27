@@ -1,12 +1,14 @@
 # SeriousKit Pulse: feature plugin for EOM3K (community firmware 2.1.3 or newer)
 #
 # For a 12 V solenoid valve on the motor output instead of a vibration motor: a machine whose pumps
-# run on their own, and whose valve switches between suction (on) and release (off). In automatic
-# mode it switches the output on and off at a set rhythm.
+# run on their own, and whose valve switches between suction (on) and release (off). It switches the
+# output on and off at a rhythm: in automatic mode at a set one, in manual mode at one that the speed
+# chooses.
 #
 # Unofficial: not connected with SeriousKit. It suits any machine with a 12 V pilot-operated valve.
 #
-# NOT TESTED ON REAL HARDWARE. Read README.md first: the valve must release without power.
+# Automatic mode has been tried on one real machine, manual mode (0.3.0) not yet. Read README.md first:
+# the valve must release without power.
 #
 # How it works:
 # - The firmware makes the pulses, with a timer of its own (set_motor_pulse). They only interrupt a
@@ -17,6 +19,11 @@
 #   denial, with the vibration mode (Enhancement does not stop at the limit, so the plugin does not
 #   pulse in it), and any speed in between that the motor is set to ends the session.
 # - The rhythm goes from Min BPM to Max BPM after a start and after every cooldown.
+# - Manual mode: the firmware makes no pulses there, and a speed is a part voltage, which a valve cannot
+#   use. So once a speed above 0 has stayed the same for a second, the plugin takes the motor and pulses
+#   it at full voltage, with the speed as the place between Min and Max BPM. The knob does nothing while
+#   a plugin has the motor; MANUAL gives it back, with the motor off. A speed from the web page goes to
+#   manual mode by itself, and is taken again after its second. A speed of 0 never starts anything.
 #
 # Safety:
 # - Automatic mode without the pulses is constant suction. So whatever does not fit ends the session:
@@ -36,10 +43,10 @@
 #
 defplugin SeriouskitPulse do
   @display_name "SeriousKit Pulse"
-  @version      "0.2.0"
+  @version      "0.3.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
-  @description  "On/off pulses at a set rhythm for a machine with a 12 V pilot-operated valve. Unofficial, not connected with SeriousKit. Untested on hardware"
+  @description  "On/off pulses at a set rhythm for a machine with a 12 V pilot-operated valve. Unofficial, not connected with SeriousKit"
   @author       "Xboarder56"
   @license      "MIT"
   @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
@@ -64,8 +71,11 @@ defplugin SeriouskitPulse do
   end
 
   globals do
-    # 1 while this plugin pulses an automatic session
+    # 1 while this plugin pulses an automatic session, 2 while it pulses at a manual speed
     int active = 0
+    # The manual speed last seen (0-255), and for how long it has stayed the same
+    int hand = 0
+    int hand_ms = 0
     # The rhythm the firmware has from this plugin: whole beats a minute, percent on
     int bpm = 0
     int duty = 0
@@ -128,10 +138,15 @@ defplugin SeriouskitPulse do
     if high < low do
       high = low
     end
-    ramp = config.ramp_s * 1000
-    want = high
-    if $ramp_ms < ramp do
-      want = low + (high - low) * $ramp_ms / ramp
+    if $active == 2 do
+      # Speed 1 is Min BPM, speed 255 is Max BPM.
+      want = low + (high - low) * ($hand - 1) / 254
+    else
+      ramp = config.ramp_s * 1000
+      want = high
+      if $ramp_ms < ramp do
+        want = low + (high - low) * $ramp_ms / ramp
+      end
     end
     share = config.duty
 
@@ -190,9 +205,40 @@ defplugin SeriouskitPulse do
     check()
   end
 
+  # Manual mode: wait until the speed has stayed the same for a second, then pulse at the rhythm it
+  # stands for. The pulses are set before the full speed, so they begin with the valve off.
+  def by_hand(int dt) do
+    int speed
+    int waited
+
+    speed = get_motor_speed()
+    if speed < 1 or speed != $hand do
+      $hand = speed
+      $hand_ms = 0
+      return 0
+    end
+    waited = $hand_ms + dt
+    $hand_ms = waited
+    return 0 if waited < 1000
+    $hand_ms = 0
+
+    request_motor_control()
+    # Refused after a stop: the motor is at 0 already.
+    return 0 if strcmp(get_output_mode(), "plugin") != 0
+    $bpm = 0
+    $active = 2
+    if pulse() == 0 do
+      halt()
+      notify("SK Pulse stopped: not enough memory")
+      return 0
+    end
+    set_motor_speed(255)
+  end
+
   on :mode_set with mode do
-    if mode == 0 do
-      # The firmware has ended the pulses, with the motor at 0.
+    if mode == 0 and strcmp(get_output_mode(), "manual") == 0 do
+      # The firmware has ended the pulses, with the motor at 0. (An event that comes late, when the
+      # mode is another one again, says nothing.)
       $active = 0
     end
 
@@ -230,9 +276,13 @@ defplugin SeriouskitPulse do
     if $active == 0 do
       return 0 unless config.enabled
       ask()
+      mode = get_output_mode()
       # Turned on in the middle of a session.
-      if strcmp(get_output_mode(), "automatic") == 0 do
+      if strcmp(mode, "automatic") == 0 do
         begin()
+      end
+      if strcmp(mode, "manual") == 0 and $can_pulse == 2 do
+        by_hand(dt)
       end
       return 0
     end
@@ -243,7 +293,12 @@ defplugin SeriouskitPulse do
       $active = 0
       return 0
     end
-    if strcmp(mode, "plugin") == 0 do
+    if $active == 2 and strcmp(mode, "automatic") == 0 do
+      # Automatic mode from the web page, its event still to come.
+      begin()
+      return 0
+    end
+    if $active == 1 and strcmp(mode, "plugin") == 0 do
       halt()
       notify("SK Pulse stopped: another plugin took the motor")
       return 0
@@ -260,6 +315,15 @@ defplugin SeriouskitPulse do
     end
 
     speed = get_motor_speed()
+    if $active == 2 do
+      # Something else has set the motor, such as Calibrate Limit when it ends: off, never steadily on.
+      if speed != 255 do
+        halt()
+        return 0
+      end
+      pulse()
+      return 0
+    end
     if speed > 0 do
       if speed < 255 do
         halt()

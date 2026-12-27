@@ -1,4 +1,4 @@
 {
   "list": true,
-  "warning": "Untested on real hardware. The valve must let air in when it has no power; one that cannot follow a fast rhythm may stay open. STOP does not stop the pumps. Read its README first."
+  "warning": "New: in manual mode the speed sets the rhythm, the valve pulses at full voltage. Not yet tried on a machine (automatic mode was, on one). The valve must let air in without power; one that cannot follow a fast rhythm may stay open. STOP does not stop the pumps. Read its README first."
 }

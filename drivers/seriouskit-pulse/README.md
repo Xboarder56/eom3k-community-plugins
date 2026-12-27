@@ -8,10 +8,10 @@ firmware the plugin does not pulse: it says so and holds the motor off.
 **Unofficial: not connected with SeriousKit or its maker.** It suits any machine with a 12 V
 pilot-operated valve.
 
-> **Not tested on real hardware.** Nobody who worked on this has such a machine. It was only run with
-> the firmware's own code on a computer. If you try it, please
-> [open an issue](https://github.com/Xboarder56/eom3k-community-plugins/issues) and say what works
-> and what does not: which valve, which BPM, whether it pulses cleanly.
+> **Little tested on real hardware.** One user has run automatic mode on their machine and says it works
+> as expected. Manual mode is new in 0.3.0 and was only run with the firmware's own code on a computer.
+> Nobody who wrote this has such a machine. If you try it, please say what works and what does not:
+> which valve, which BPM, whether it pulses cleanly.
 
 ## Read this first
 
@@ -41,8 +41,26 @@ A milking machine, for example a SeriousKit, has pumps for vacuum and compressed
 own, and a pilot-operated valve that switches between suction and release. The valve needs on/off pulses, not a
 motor speed.
 
-It works in automatic mode, and the firmware stays in charge: at the Arousal Limit the valve goes off,
+In automatic mode the firmware stays in charge: at the Arousal Limit the valve goes off,
 the cooldown runs, and then the pulses start again. STOP and the sensor checks work as always.
+In manual mode you choose the rhythm yourself (next section).
+
+## Manual mode (since 0.3.0)
+
+The speed is the rhythm: the lowest speed is Min BPM, full speed is Max BPM, and the valve always gets
+full voltage. Up to 0.2.0 the plugin did nothing in manual mode, so the valve got a steady part voltage.
+
+- **On the device:** turn the knob to a speed. When it has rested for a second, the pulses begin and the
+  screen says "Plugin Control". The knob then does nothing (that is the firmware). For another rhythm
+  press MANUAL, which switches the valve off, and turn the knob again.
+- **On the web page:** move the speed slider. After each change the pulses go on at the new rhythm within
+  about a second.
+- **While you turn, and for that second, the valve gets the steady part voltage of the knob,** as without
+  the plugin.
+- **The Arousal Limit does nothing in manual mode,** as always.
+- STOP, MANUAL, a speed of 0 and turning the plugin off all switch the valve off. It never starts again
+  from speed 0 by itself.
+- With Phone Link (experimental): if the phone is lost while the plugin pulses, the pulses go on, as in automatic mode.
 
 ## What you need
 
@@ -51,24 +69,24 @@ the cooldown runs, and then the pulses start again. STOP and the sensor checks w
   (the band towards plus), unless the valve has one built in. Compare the coil's current with what the
   motor output and the power supply can give; if you are not sure, let the output switch a relay or
   a transistor board with its own supply.
-- **Motor Min Speed and Motor Max Speed both at 255** (Motor Max first, as Min cannot be higher). Then
+- For automatic mode, **Motor Min Speed and Motor Max Speed both at 255** (Motor Max first, as Min cannot be higher). Then
   the valve gets full voltage or none. At a part voltage a solenoid buzzes and gets hot. The plugin checks both
   and does not pulse if they are different: it stops and says so. It never changes them itself.
 - **Any vibration mode except Enhancement,** which does not stop at the Arousal Limit. The plugin does not
   pulse in it: it stops and says so. With both speeds at 255 the other modes are all the same.
 
-Leave the knob alone in manual mode: there it sets a part speed, which is a part voltage for the valve. The motor check in
-Calibrate Limit holds the valve on for 3 seconds: skip it.
+The motor check in Calibrate Limit holds the valve on: skip it. (With the plugin on, the check fails
+after about a second and the valve goes off.)
 
 ## Settings (`Menu → Plugin Settings → SeriousKit Pulse`)
 
 | Setting | Range / Default | Description |
 | --- | --- | --- |
 | **Enable SeriousKit Pulse** | `ON`/`OFF` (`OFF`) | Master switch |
-| **Min BPM** | `20–1000` (`40`) | Beats per minute at the start and after each cooldown |
-| **Max BPM** | `20–1000` (`100`) | Beats per minute at the end of the ramp. Below Min BPM, Min BPM is used throughout |
+| **Min BPM** | `20–1000` (`40`) | Beats per minute at the start and after each cooldown; in manual mode at the lowest speed |
+| **Max BPM** | `20–1000` (`100`) | Beats per minute at the end of the ramp; in manual mode at full speed. Below Min BPM, Min BPM is used throughout |
 | **Thrust Duty Cycle %** | `20–80` (`50`) | The share of each beat with the valve on |
-| **Min to Max Time s** | `0–600` (`120`) | How long it takes from Min to Max BPM. `0` starts at Max BPM |
+| **Min to Max Time s** | `0–600` (`120`) | Automatic mode only: how long it takes from Min to Max BPM. `0` starts at Max BPM |
 
 A change counts from the next beat.
 
@@ -99,9 +117,9 @@ sounds different.
 
 ## When it stops
 
-Each of these ends with the valve off and the device in manual mode. Press automatic to start again.
+Each of these ends with the valve off and the device in manual mode. Press automatic, or set a manual speed, to start again.
 
-- STOP, or switching to manual, also in the middle of a beat. (Without this plugin the motor keeps its
+- STOP, or pressing MANUAL, also in the middle of a beat. (Without this plugin the motor keeps its
   speed when you switch to manual.)
 - Turning the plugin off in a session, or removing it.
 - Motor Min or Max Speed changed during a session, or Enhancement mode chosen, as soon as it would matter.

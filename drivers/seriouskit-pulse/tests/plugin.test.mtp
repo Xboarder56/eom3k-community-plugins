@@ -36,7 +36,7 @@ deftest for SeriouskitPulse do
       expect notify not called
     end
 
-    test "does nothing in manual mode" do
+    test "does nothing in manual mode at speed 0" do
       config do
         bool enabled = true
       end
@@ -363,6 +363,159 @@ deftest for SeriouskitPulse do
       assert $active == 1
       assert $ramp_ms == 0
       expect set_motor_pulse called == 2 times
+    end
+  end
+
+  describe "manual mode" do
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 294
+        int duty = 50
+      end
+      mock get_output_mode = () -> "manual"
+      mock get_motor_speed = () -> 128
+      emit :tick with 0
+    end
+
+    test "waits until the speed has stayed the same for a second" do
+      mock bytes_read_int = (int data, int offset, int size) -> 900
+      emit :tick with 900
+      # Still being turned: the second starts again.
+      mock get_motor_speed = () -> 131
+      mock bytes_read_int = (int data, int offset, int size) -> 1000
+      emit :tick with 1000
+      mock bytes_read_int = (int data, int offset, int size) -> 1900
+      emit :tick with 1900
+      expect request_motor_control not called
+      expect set_motor_pulse not called
+      assert $active == 0
+    end
+
+    test "then asks for the motor; refused after a stop, nothing is set" do
+      mock bytes_read_int = (int data, int offset, int size) -> 1000
+      mock get_output_mode = () -> "manual"
+      emit :tick with 1000
+      expect request_motor_control called == 1 times
+      # This mock stays in manual mode, as after a stop: refused, so nothing is set.
+      expect set_motor_speed not called
+      assert $active == 0
+    end
+
+    test "speed 0 starts nothing" do
+      mock get_motor_speed = () -> 0
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :tick with 5000
+      mock bytes_read_int = (int data, int offset, int size) -> 10000
+      emit :tick with 10000
+      expect request_motor_control not called
+    end
+
+    test "firmware that cannot pulse: manual mode stays as it is" do
+      $can_pulse = 1
+      mock bytes_read_int = (int data, int offset, int size) -> 5000
+      emit :tick with 5000
+      expect request_motor_control not called
+    end
+  end
+
+  describe "pulsing at a manual speed" do
+    setup do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 294
+        int duty = 50
+      end
+      mock get_output_mode = () -> "plugin"
+      mock get_motor_speed = () -> 255
+      mock get_motor_pulse = () -> 167
+      $can_pulse = 2
+      $active = 2
+      $hand = 128
+      $bpm = 167
+      $duty = 50
+    end
+
+    test "goes on: nothing is said again" do
+      emit :tick with 0
+      expect set_motor_pulse not called
+      expect request_motor_control not called
+      assert $active == 2
+    end
+
+    test "speed 1 is Min BPM, speed 255 is Max BPM" do
+      $hand = 1
+      emit :tick with 0
+      expect set_motor_pulse called with 40.0, 50
+      $hand = 255
+      $bpm = 167
+      emit :tick with 0
+      expect set_motor_pulse called with 294.0, 50
+    end
+
+    test "a duty cycle changed meanwhile" do
+      config do
+        bool enabled = true
+        int min_bpm = 40
+        int max_bpm = 294
+        int duty = 30
+      end
+      emit :tick with 0
+      expect set_motor_pulse called with 167.0, 30
+    end
+
+    test "turned off: valve off" do
+      config do
+        bool enabled = false
+      end
+      emit :tick with 0
+      expect request_motor_control called == 1 times
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      assert $active == 0
+    end
+
+    test "the speed set by something else: valve off" do
+      mock get_motor_speed = () -> 90
+      emit :tick with 0
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      assert $active == 0
+    end
+
+    test "another plugin takes the motor: valve off" do
+      mock get_motor_pulse = () -> 0
+      emit :tick with 0
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      assert $active == 0
+    end
+
+    test "STOP or MANUAL: the firmware has set the motor to 0, nothing is taken" do
+      mock get_output_mode = () -> "manual"
+      mock get_motor_speed = () -> 0
+      mock get_motor_pulse = () -> 0
+      emit :mode_set with 0
+      emit :tick with 0
+      expect request_motor_control not called
+      expect set_motor_speed not called
+      assert $active == 0
+    end
+
+    test "a late event of manual mode does not end the watch over the pulses" do
+      emit :mode_set with 0
+      assert $active == 2
+    end
+
+    test "automatic mode: its own rhythm from the beginning" do
+      mock get_output_mode = () -> "automatic"
+      mock get_motor_pulse = () -> 40
+      emit :mode_set with 1
+      expect set_motor_pulse called with 40.0, 50
+      assert $active == 1
+      assert $ramp_ms == 0
     end
   end
 end
