@@ -50,9 +50,10 @@ In manual mode you choose the rhythm yourself (next section).
 The speed is the rhythm: the lowest speed is Min BPM, full speed is Max BPM, and the valve always gets
 full voltage. Up to 0.2.0 the plugin did nothing in manual mode, so the valve got a steady part voltage.
 
-- **On the device:** turn the knob to a speed. When it has rested for a second, the pulses begin and the
-  screen says "Plugin Control". The knob then does nothing (that is the firmware). For another rhythm
-  press MANUAL, which switches the valve off, and turn the knob again.
+- **On the device:** turn the knob to a speed. When it has rested for a second, the pulses begin.
+  **From firmware 2.1.3-rc.4 on** the screen shows the rhythm ("Plugin 120 BPM") and the knob goes on
+  changing it, at once; turned down to nothing it switches the valve off. **On 2.1.3-rc.3** the knob does
+  nothing once the pulses run: for another rhythm press MANUAL, which switches the valve off, and turn it again.
 - **On the web page:** move the speed slider. After each change the pulses go on at the new rhythm within
   about a second.
 - **While you turn, and for that second, the valve gets the steady part voltage of the knob,** as without

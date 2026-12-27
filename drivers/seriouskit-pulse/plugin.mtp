@@ -21,8 +21,9 @@
 # - The rhythm goes from Min BPM to Max BPM after a start and after every cooldown.
 # - Manual mode: the firmware makes no pulses there, and a speed is a part voltage, which a valve cannot
 #   use. So once a speed above 0 has stayed the same for a second, the plugin takes the motor and pulses
-#   it at full voltage, with the speed as the place between Min and Max BPM. The knob does nothing while
-#   a plugin has the motor; MANUAL gives it back, with the motor off. A speed from the web page goes to
+#   it at full voltage, with the speed as the place between Min and Max BPM. The knob then moves that place
+#   (the firmware sends its turns from 2.1.3-rc.4 on; before, it does nothing while a plugin has the
+#   motor); down to 0, or MANUAL, gives the motor back, off. A speed from the web page goes to
 #   manual mode by itself, and is taken again after its second. A speed of 0 never starts anything.
 #
 # Safety:
@@ -43,7 +44,7 @@
 #
 defplugin SeriouskitPulse do
   @display_name "SeriousKit Pulse"
-  @version      "0.3.0"
+  @version      "0.3.1"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "On/off pulses at a set rhythm for a machine with a 12 V pilot-operated valve. Unofficial, not connected with SeriousKit"
@@ -248,6 +249,22 @@ defplugin SeriouskitPulse do
     end
 
     # Mode 2, another plugin with the motor: seen by tick.
+  end
+
+  # The knob while a plugin has the motor (firmware 2.1.3-rc.4 and newer; it says nothing in the
+  # other modes).
+  on :knob_turn with steps do
+    return 0 if $active != 2
+    if $hand + steps < 1 do
+      # Turned down to nothing.
+      halt()
+      return 0
+    end
+    $hand = $hand + steps
+    if $hand > 255 do
+      $hand = 255
+    end
+    pulse()
   end
 
   on :orgasm_denial do

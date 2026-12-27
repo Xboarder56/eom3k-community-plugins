@@ -79,7 +79,7 @@
       "name": "set_arousal_threshold_offset",
       "module": "arousal",
       "permission": "arousal:write",
-      "description": "Adjust the arousal (sensitivity) threshold for the current session only. Edging decisions use the threshold in force (get_arousal_threshold) plus this offset (minimum 10). Negative values make the device stop sooner. The offset is never saved and resets to 0 when the device returns to manual mode. Replaces any previous offset. If the user has set arousal_limit_floor_percent, the result is not taken below that percentage of the threshold in force, whatever the offset. With Limit Scaling (cal_enabled) off, the threshold in force is the saved threshold.",
+      "description": "Adjust the arousal (sensitivity) threshold for the current session only. Edging decisions use the threshold in force (get_arousal_threshold) plus this offset (minimum 10). Negative values make the device stop sooner. The offset is never saved and resets to 0 when the device returns to manual mode. Replaces any previous offset. Since 2.1.3 an offset above 0 also ends when the plugin that set it is turned off, removed or replaced, keeps failing, or its toy disconnects, and does nothing in manual mode: set it on mode_set. If the user has set arousal_limit_floor_percent, the result is not taken below that percentage of the threshold in force, whatever the offset. With Limit Scaling (cal_enabled) off, the threshold in force is the saved threshold.",
       "args": [
         {
           "name": "offset",
@@ -1075,6 +1075,19 @@
       ]
     },
     {
+      "name": "round_start",
+      "module": "motor",
+      "permission": null,
+      "description": "Fires when automatic mode has started the motor: the first round after it was switched on (0), and each time the pause after a denial is over (1). BLE drivers get it too. Not in manual mode or while a plugin has the motor. Since 2.1.3 (rc.4).",
+      "payload": [
+        {
+          "name": "after_pause",
+          "type": "int",
+          "description": "0 automatic mode was switched on, 1 the motor starts again after a pause"
+        }
+      ]
+    },
+    {
       "name": "edge_start",
       "module": "arousal",
       "permission": "arousal:read",
@@ -1129,6 +1142,19 @@
           "name": "fault",
           "type": "int",
           "description": "1 stopped, 0 readings are back"
+        }
+      ]
+    },
+    {
+      "name": "knob_turn",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when the knob is turned on the main screen while a plugin has the motor (plugin mode). Every plugin gets it: one that does not have the motor leaves it alone. Not in manual or automatic mode, where the knob sets the speed or the limit, nor while the controls are locked or a menu or message is open. Not sent to BLE drivers. Since 2.1.3 (rc.4).",
+      "payload": [
+        {
+          "name": "steps",
+          "type": "int",
+          "description": "How far, clockwise above 0, counter-clockwise below 0"
         }
       ]
     },

@@ -455,6 +455,38 @@ deftest for SeriouskitPulse do
       expect set_motor_pulse called with 294.0, 50
     end
 
+    test "the knob changes the rhythm at once" do
+      emit :knob_turn with 20
+      assert $hand == 148
+      expect set_motor_pulse called with 187.0, 50
+      expect request_motor_control not called
+      assert $active == 2
+    end
+
+    test "the knob stops at Max BPM" do
+      emit :knob_turn with 200
+      assert $hand == 255
+      expect set_motor_pulse called with 294.0, 50
+    end
+
+    test "the knob turned down to nothing: valve off" do
+      emit :knob_turn with -128
+      expect set_motor_speed called with 0
+      expect release_motor_control called == 1 times
+      expect set_motor_pulse not called
+      assert $active == 0
+    end
+
+    test "the knob says nothing to it when it does not pulse at a manual speed" do
+      $active = 0
+      emit :knob_turn with 20
+      $active = 1
+      emit :knob_turn with 20
+      expect set_motor_pulse not called
+      expect request_motor_control not called
+      assert $hand == 128
+    end
+
     test "a duty cycle changed meanwhile" do
       config do
         bool enabled = true
