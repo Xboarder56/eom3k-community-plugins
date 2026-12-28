@@ -4,20 +4,27 @@
 # overstimulation, in three phases:
 #
 #   1. Auto-Edging   — waits out `auto_edging_minutes` while the device's own
-#                       built-in automatic edging runs unmodified.
-#   2. Permit-Orgasm — claims exclusive motor control, goes to Motor Max Speed,
-#                       and waits for the firmware's own orgasm detector
+#                       built-in automatic edging runs unmodified, and a hidden
+#                       random time on top, up to `random_extra_minutes`.
+#   2. Permit-Orgasm — claims exclusive motor control, goes to Motor Max Speed
+#                       over `ramp_up_seconds`, and waits for the firmware's own orgasm detector
 #                       (orgasm_start event) to fire, for `max_finish_minutes`
 #                       at most. If none is detected by then, the motor stops
 #                       and the session is over.
-#   3. Post-Orgasm   — holds that speed for `post_orgasm_seconds`, then ramps
+#   3. Post-Orgasm   — holds that speed for `post_orgasm_seconds`, or swings
+#                       between `wave_low_pct` of it and all of it, then ramps
 #                       back down to 0 and returns control to manual mode.
 #
 # The device does not apply Motor Max Speed to a plugin, so this one reads the setting
-# itself, and follows a change of it during the session.
+# itself, and follows a change of it during the session. It never sets a higher speed.
 #
-# STOP, manual mode, a new automatic session, and turning the plugin off all end
-# the sequence and release the controls this plugin has locked.
+# STOP, manual mode, automatic mode in phase 2 or 3, and turning the plugin off all
+# end the sequence and release the controls this plugin has locked.
+#
+# With other plugins: a session starts only when automatic mode comes after manual
+# mode, not when another plugin starts it again after a rest of its own. While another
+# plugin has the motor, phase 2 waits. If another one takes it in phase 2 or 3, this one
+# lets go and starts nothing. After its own end it looks that manual mode really holds.
 #
 # This is an original design against the current mt-actions host API; it does
 # not reference or reimplement any previously-removed code.
@@ -27,14 +34,14 @@
 #
 defplugin PostOrgasmTorture do
   @display_name "Post-Orgasm Torture"
-  @version      "0.3.0"
+  @version      "0.4.0"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Timed auto-edging session that permits orgasm, then overstimulates for a fixed duration before returning control."
   @author       "Maus-Tec Electronics"
   @license      "MIT"
   @repository   "https://github.com/maustec/eom-plugins"
-  @platforms    ["eom3k ~> 2.1.0"]
+  @platforms    ["file:../../api/eom3k-2.1.3.json"]
   @permissions  ["motor:read", "motor:write", "arousal:read", "ui:led", "ui:lock", "ui:notify", "syscfg:read"]
 
   config do
@@ -58,6 +65,18 @@ defplugin PostOrgasmTorture do
 
     # Lock Controls During Post-Orgasm
     bool lock_during_post_orgasm = false
+
+    # Random Extra Time (min)
+    int random_extra_minutes = 0, min: 0, max: 180
+
+    # Ramp-Up (sec)
+    int ramp_up_seconds = 3, min: 0, max: 60
+
+    # Wave Low (%)
+    int wave_low_pct = 100, min: 10, max: 100
+
+    # Wave Period (sec)
+    int wave_period_seconds = 2, min: 1, max: 30
   end
 
   globals do
@@ -65,19 +84,42 @@ defplugin PostOrgasmTorture do
     # 3 = post-orgasm hold, 4 = ramping down, 5 = motor stopped, about to be handed back
     int state = 0
     int phase_start_ms = 0
-    # The ramp keeps its own speed, so it always ends, also if something else sets the motor.
+    # The speed this plugin set last. The ramp down counts from it, not from the motor's speed, so it
+    # always ends, also if something else sets the motor.
     int ramp_speed = 0
+    # The ramp up: the motor's speed when the finish phase began, and when that was
+    int from_speed = 0
+    int finish_ms = 0
+    # The hidden time on top of the edging time, in seconds, drawn at the session's start
+    int extra_s = 0
     # Motor Max Speed as last read, and when
     int top_speed = 0
     int read_ms = 0
     # 1 while this plugin has the controls locked
     int locked = 0
+    # 1 from manual mode until automatic mode starts: only that is a new session
+    int fresh = 1
+    # 1 once another plugin has asked for the motor, until the mode is manual or automatic again
+    int taken = 0
+    # How often the end was tried
+    int tries = 0
   end
 
   # Notes on the runtime:
   # - The first error ends the handler, so the state is changed before a call that can fail.
   # - A plugin's speed is written to the motor at the next control step, and releasing the motor
   #   keeps the speed it has. So the motor is handed back 300 ms after speed 0 was set.
+  # - Times are differences of millis(), which firmware 2.1.3 works out exactly at any uptime.
+  # - A saved setting can be outside its range, so every number is held to it where it is used.
+
+  def setting(string name, int lowest, int highest) do
+    int value
+
+    value = get_config(name)
+    return lowest if value < lowest
+    return highest if value > highest
+    return value
+  end
 
   def lock(string reason) do
     $locked = 1
@@ -125,9 +167,9 @@ defplugin PostOrgasmTorture do
     return value
   end
 
-  # Four times a second: 1 if Motor Max Speed has changed (it is then in $top_speed), else 0. A
-  # value that cannot be read leaves the last good one in use.
-  def max_changed() do
+  # Four times a second: read Motor Max Speed into $top_speed. A value that cannot be read leaves
+  # the last good one in use.
+  def refresh_max() do
     int at_ms
     int value
 
@@ -136,9 +178,46 @@ defplugin PostOrgasmTorture do
     return 0 if value >= 0 and value < 250
     $read_ms = at_ms
     value = read_max()
-    return 0 if value < 0 or value == $top_speed
+    return 0 if value < 0
     $top_speed = value
-    return 1
+  end
+
+  # The speed for this moment of phases 2 and 3, set if it is another one than now: Motor Max Speed,
+  # less during the ramp up and, after the orgasm, in the wave. Never more. A ramp up that the orgasm
+  # interrupts goes on.
+  def drive() do
+    int at_ms
+    int level
+    int length
+    int part
+    int low
+
+    refresh_max()
+    at_ms = millis()
+    level = $top_speed
+
+    length = setting("ramp_up_seconds", 0, 60) * 1000
+    part = at_ms - $finish_ms
+    if part < length and $from_speed < level do
+      level = $from_speed + (level - $from_speed) * part / length
+    end
+
+    low = setting("wave_low_pct", 10, 100)
+    if $state == 3 and low < 100 do
+      # How far from the nearest top of the wave, in periods: 0 at the top, 0.5 at the lowest point.
+      # The orgasm is a top, so the wave starts at the full speed.
+      part = (at_ms - $phase_start_ms) / (setting("wave_period_seconds", 1, 30) * 1000)
+      part = part - round(part)
+      if part < 0 do
+        part = 0 - part
+      end
+      level = level * (100 - (100 - low) * 2 * part) / 100
+    end
+
+    level = round(level)
+    return 0 if level == $ramp_speed
+    set_motor_speed(level)
+    $ramp_speed = level
   end
 
   # Stop the motor; tick hands it back 300 ms later.
@@ -148,6 +227,7 @@ defplugin PostOrgasmTorture do
     at_ms = millis()
     $state = 5
     $phase_start_ms = at_ms
+    $tries = 0
     set_motor_speed(0)
     unlock()
     set_led_color(0, 0, 0)
@@ -155,20 +235,41 @@ defplugin PostOrgasmTorture do
   end
 
   on :mode_set with mode do
-    # Manual mode, which every STOP also sets, and automatic mode both take the motor back.
-    # (Mode 2 is a plugin taking the motor, which this one does itself.)
+    int new_session
+
+    # Mode 2 is a plugin taking the motor. This one does so in state 0, so in any other it is another
+    # plugin (or a client that sets the mode).
+    if mode == 2 do
+      if $state > 0 do
+        $taken = 1
+      end
+      return 0
+    end
+    $taken = 0
+    new_session = $fresh
+
+    # Manual mode, which every STOP also sets.
     if mode == 0 do
+      $fresh = 1
+      end_session()
+      return 0
+    end
+
+    # Automatic mode takes the motor back too. Once the motor is stopped (state 5), the end goes on.
+    $fresh = 0
+    if $state > 1 and $state < 5 do
       end_session()
     end
 
-    if mode == 1 do
-      if $state > 1 do
-        end_session()
-      end
+    if config.enabled and new_session == 1 do
+      $state = 1
+      $phase_start_ms = millis()
+      $extra_s = random(0, setting("random_extra_minutes", 0, 180) * 60)
 
-      if config.enabled and $state == 0 do
-        $state = 1
-        $phase_start_ms = millis()
+      # Without orgasm detection the third phase never comes.
+      if strcmp(get_system_config("od_detection_armed"), "false") == 0 do
+        notify("post-orgasm-torture: Detection Armed is off, no third phase")
+      else
         notify("post-orgasm-torture: auto-edging started")
       end
     end
@@ -205,9 +306,15 @@ defplugin PostOrgasmTorture do
       return 0
     end
 
-    # The motor was taken back without this plugin hearing of it.
-    if $state > 1 do
+    if $state > 1 and $state < 5 do
+      # The motor was taken back without this plugin hearing of it.
       if strcmp(get_output_mode(), "plugin") != 0 do
+        end_session()
+        return 0
+      end
+
+      # Another plugin has asked for the motor, and the speed is not this one's any more.
+      if $taken == 1 and get_motor_speed() != $ramp_speed do
         end_session()
         return 0
       end
@@ -216,9 +323,11 @@ defplugin PostOrgasmTorture do
     elapsed_ms = millis() - $phase_start_ms
 
     if $state == 1 do
-      limit_ms = config.auto_edging_minutes * 60000
+      limit_ms = (setting("auto_edging_minutes", 1, 300) * 60 + $extra_s) * 1000
 
-      if elapsed_ms >= limit_ms do
+      # Not in the rest or the finish phase of another plugin: that would start automatic mode again,
+      # or stop the motor, in the middle of phase 2.
+      if elapsed_ms >= limit_ms and $taken == 0 do
         # Without a Motor Max Speed there is no finish phase: the session is over and the device goes
         # on edging, with its limit. The state comes first, as a failed read ends this handler.
         $state = 0
@@ -229,6 +338,8 @@ defplugin PostOrgasmTorture do
         end
         $top_speed = top
         $read_ms = millis()
+        # The ramp up starts from the speed the motor has now, not from 0.
+        $from_speed = get_motor_speed()
 
         request_motor_control()
 
@@ -240,7 +351,9 @@ defplugin PostOrgasmTorture do
 
         $state = 2
         $phase_start_ms = millis()
-        set_motor_speed(top)
+        $finish_ms = $phase_start_ms
+        $ramp_speed = -1
+        drive()
         set_led_color(0, 255, 0)
         notify("post-orgasm-torture: orgasm permitted")
 
@@ -251,45 +364,36 @@ defplugin PostOrgasmTorture do
       return 0
     end
 
-    if $state == 2 do
-      limit_ms = config.max_finish_minutes * 60000
+    if $state < 4 do
+      # Phase 2 and phase 3: how long, in ms.
+      limit_ms = setting("max_finish_minutes", 1, 60) * 60000
+      if $state == 3 do
+        limit_ms = setting("post_orgasm_seconds", 1, 300) * 1000
+      end
 
       # Less than 0: the clock of a device that has run for 24 days starts over.
-      if elapsed_ms >= limit_ms or elapsed_ms < 0 do
+      if elapsed_ms < limit_ms and elapsed_ms >= 0 do
+        drive()
+        return 0
+      end
+
+      if $state == 2 do
         stop_motor("post-orgasm-torture: time's up, motor stopped")
-        return 0
-      end
-
-      if max_changed() == 1 do
-        set_motor_speed($top_speed)
-      end
-      return 0
-    end
-
-    if $state == 3 do
-      limit_ms = config.post_orgasm_seconds * 1000
-
-      if elapsed_ms >= limit_ms or elapsed_ms < 0 do
+      else
+        # The ramp down starts from the speed of this moment ($ramp_speed).
         $state = 4
-        $ramp_speed = $top_speed
-        return 0
-      end
-
-      if max_changed() == 1 do
-        set_motor_speed($top_speed)
       end
       return 0
     end
 
     if $state == 4 do
       # Lowered during the ramp: go on from there. The ramp never goes up.
-      if max_changed() == 1 do
-        if $top_speed < $ramp_speed do
-          $ramp_speed = $top_speed
-        end
+      refresh_max()
+      if $top_speed < $ramp_speed do
+        $ramp_speed = $top_speed
       end
 
-      next_speed = $ramp_speed - config.ramp_down_step
+      next_speed = $ramp_speed - setting("ramp_down_step", 1, 255)
 
       if next_speed <= 0 do
         stop_motor("post-orgasm-torture: complete")
@@ -304,8 +408,18 @@ defplugin PostOrgasmTorture do
       if elapsed_ms >= 300 or elapsed_ms < 0 do
         # Before the release: it sets manual mode, which comes back as mode_set 0.
         $state = 0
-        release_motor_control()
         unlock()
+        release_motor_control()
+
+        # Not manual: another plugin took the motor in the meantime, or started automatic mode. The
+        # session is over all the same: take it, stop it and hand it back once more.
+        if strcmp(get_output_mode(), "manual") != 0 and $tries < 5 do
+          $tries += 1
+          request_motor_control()
+          $state = 5
+          $phase_start_ms = millis()
+          set_motor_speed(0)
+        end
       end
     end
   end

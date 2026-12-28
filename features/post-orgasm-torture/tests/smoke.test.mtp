@@ -8,9 +8,11 @@ deftest for PostOrgasmTorture do
   mock request_motor_control = () -> 0
   mock release_motor_control = () -> 0
   mock set_motor_speed = (int speed) -> 0
+  mock get_motor_speed = () -> 0
   mock get_output_mode = () -> "plugin"
   mock get_system_config = (string key) -> "200"
   mock millis = () -> 0
+  mock random = (int lo, int hi) -> lo
 
   describe "auto-edging start" do
     test "does nothing when disabled" do
@@ -101,6 +103,7 @@ deftest for PostOrgasmTorture do
         int auto_edging_minutes = 1
         int post_orgasm_seconds = 1
         int ramp_down_step = 150
+        int ramp_up_seconds = 0
         bool lock_during_post_orgasm = true
       end
 
@@ -129,6 +132,7 @@ deftest for PostOrgasmTorture do
       mock millis = () -> 61299
       emit :tick
       expect release_motor_control not called
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 61300
       emit :tick
       expect release_motor_control called == 1 times
@@ -191,6 +195,7 @@ deftest for PostOrgasmTorture do
         bool enabled = true
         int auto_edging_minutes = 1
         int post_orgasm_seconds = 10
+        int ramp_up_seconds = 0
       end
 
       emit :mode_set with 1
@@ -241,6 +246,7 @@ deftest for PostOrgasmTorture do
         bool enabled = true
         int auto_edging_minutes = 1
         int max_finish_minutes = 2
+        int ramp_up_seconds = 0
         bool lock_during_permit = true
       end
 
@@ -265,6 +271,7 @@ deftest for PostOrgasmTorture do
       expect notify called with "post-orgasm-torture: time's up, motor stopped"
       expect release_motor_control not called
 
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 180300
       emit :tick
       expect release_motor_control called == 1 times
@@ -313,20 +320,19 @@ deftest for PostOrgasmTorture do
       expect unlock_controls called == 1 times
     end
 
-    test "automatic mode in the hold time starts a new session and leaves the motor alone" do
+    test "automatic mode in the hold time ends the session, starts none and leaves the motor alone" do
       emit :orgasm_start
       assert $state == 3
 
       mock get_output_mode = () -> "automatic"
       emit :mode_set with 1
-      assert $state == 1
-      assert $phase_start_ms == 60000
+      assert $state == 0
       expect unlock_controls called == 1 times
 
       mock millis = () -> 70000
       emit :tick
       emit :tick
-      assert $state == 1
+      assert $state == 0
       expect set_motor_speed called == 1 times
       expect release_motor_control not called
     end
@@ -348,6 +354,7 @@ deftest for PostOrgasmTorture do
       emit :tick
       expect set_motor_speed called with 0
       expect unlock_controls called == 1 times
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 60300
       emit :tick
       expect release_motor_control called == 1 times
@@ -386,6 +393,406 @@ deftest for PostOrgasmTorture do
       emit :mode_set with 0
       assert $state == 0
       expect unlock_controls not called
+    end
+  end
+
+  describe "hidden extra time" do
+    test "is drawn at the start and added to the edging time" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int random_extra_minutes = 2
+      end
+
+      mock random = (int lo, int hi) -> hi - 30
+      emit :mode_set with 1
+      # 120 is the longest it can be
+      assert $extra_s == 90
+      mock millis = () -> 149999
+      emit :tick
+      assert $state == 1
+      mock millis = () -> 150000
+      emit :tick
+      assert $state == 2
+    end
+
+    test "0 adds nothing, and the last session's time is gone" do
+      config do
+        bool enabled = true
+        int random_extra_minutes = 2
+      end
+      mock random = (int lo, int hi) -> hi
+      emit :mode_set with 1
+      assert $extra_s == 120
+      emit :mode_set with 0
+
+      config do
+        bool enabled = true
+        int random_extra_minutes = 0
+      end
+      emit :mode_set with 1
+      assert $extra_s == 0
+    end
+  end
+
+  describe "ramp up" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int post_orgasm_seconds = 10
+        int ramp_up_seconds = 10
+        int ramp_down_step = 5
+      end
+      mock get_motor_speed = () -> 100
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+    end
+
+    test "goes from the present speed to Motor Max Speed in that time" do
+      expect set_motor_speed called with 100
+      mock millis = () -> 65000
+      emit :tick
+      assert $ramp_speed == 150
+      mock millis = () -> 69999
+      emit :tick
+      assert $ramp_speed == 200
+      mock millis = () -> 100000
+      emit :tick
+      assert $ramp_speed == 200
+    end
+
+    test "goes on after an orgasm, and slows down from where it is" do
+      mock millis = () -> 61000
+      emit :orgasm_start
+      mock millis = () -> 65000
+      emit :tick
+      assert $state == 3
+      assert $ramp_speed == 150
+      mock millis = () -> 71000
+      emit :tick
+      assert $state == 4
+      emit :tick
+      assert $ramp_speed == 145
+    end
+
+    test "a Motor Max Speed below the speed it began with counts at once" do
+      mock get_system_config = (string key) -> "60"
+      mock millis = () -> 60300
+      emit :tick
+      assert $ramp_speed == 60
+    end
+
+    test "STOP in the ramp: no more speeds" do
+      emit :mode_set with 0
+      mock millis = () -> 65000
+      emit :tick
+      assert $state == 0
+      expect set_motor_speed called == 1 times
+    end
+
+    test "turned off in the ramp: motor 0" do
+      config do
+        bool enabled = false
+      end
+      emit :tick
+      assert $state == 5
+      expect set_motor_speed called with 0
+    end
+  end
+
+  describe "a motor that is already faster" do
+    test "starts at Motor Max Speed, not above" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int ramp_up_seconds = 10
+      end
+      mock get_motor_speed = () -> 255
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+      assert $ramp_speed == 200
+      expect set_motor_speed called with 200
+    end
+  end
+
+  describe "wave" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int post_orgasm_seconds = 10
+        int ramp_up_seconds = 0
+        int wave_low_pct = 50
+        int wave_period_seconds = 4
+      end
+      emit :mode_set with 1
+      mock millis = () -> 60000
+      emit :tick
+    end
+
+    test "is steady before the orgasm, then swings between its low and Motor Max Speed" do
+      mock millis = () -> 62000
+      emit :tick
+      assert $ramp_speed == 200
+
+      emit :orgasm_start
+      emit :tick
+      assert $ramp_speed == 200
+      mock millis = () -> 63000
+      emit :tick
+      assert $ramp_speed == 150
+      mock millis = () -> 64000
+      emit :tick
+      assert $ramp_speed == 100
+      mock millis = () -> 65000
+      emit :tick
+      assert $ramp_speed == 150
+      mock millis = () -> 66000
+      emit :tick
+      assert $ramp_speed == 200
+      mock millis = () -> 68000
+      emit :tick
+      assert $ramp_speed == 100
+    end
+
+    test "follows a lower Motor Max Speed" do
+      emit :orgasm_start
+      mock get_system_config = (string key) -> "80"
+      mock millis = () -> 62000
+      emit :tick
+      assert $ramp_speed == 40
+      mock millis = () -> 64000
+      emit :tick
+      assert $ramp_speed == 80
+    end
+
+    test "slows down from the speed it has, never up" do
+      emit :orgasm_start
+      mock millis = () -> 69990
+      emit :tick
+      assert $ramp_speed == 101
+      mock millis = () -> 70000
+      emit :tick
+      assert $state == 4
+      emit :tick
+      assert $ramp_speed == 96
+    end
+
+    test "STOP in the wave: no more speeds" do
+      emit :orgasm_start
+      emit :mode_set with 0
+      mock millis = () -> 62000
+      emit :tick
+      assert $state == 0
+      expect set_motor_speed called == 1 times
+    end
+
+    test "turned off in the wave: motor 0" do
+      emit :orgasm_start
+      config do
+        bool enabled = false
+      end
+      emit :tick
+      assert $state == 5
+      expect set_motor_speed called with 0
+    end
+  end
+
+  describe "saved values out of range" do
+    test "too large ones are held to the largest" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 9000
+        int random_extra_minutes = 9000
+        int max_finish_minutes = 9000
+        int post_orgasm_seconds = 9000
+        int ramp_up_seconds = 9000
+        int wave_low_pct = 900
+        int wave_period_seconds = 9000
+        int ramp_down_step = 9000
+      end
+      mock random = (int lo, int hi) -> hi
+      emit :mode_set with 1
+      assert $extra_s == 10800
+      mock millis = () -> 28800000
+      emit :tick
+      assert $state == 2
+      mock millis = () -> 28860000
+      emit :tick
+      assert $ramp_speed == 200
+      mock millis = () -> 32400000
+      emit :tick
+      assert $state == 5
+    end
+
+    test "too small ones are held to the smallest" do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 0
+        int random_extra_minutes = 0
+        int max_finish_minutes = 0
+        int post_orgasm_seconds = 0
+        int ramp_up_seconds = 0
+        int wave_low_pct = 0
+        int wave_period_seconds = 0
+        int ramp_down_step = 0
+      end
+      emit :mode_set with 1
+      mock millis = () -> 59999
+      emit :tick
+      assert $state == 1
+      mock millis = () -> 60000
+      emit :tick
+      assert $state == 2
+      assert $ramp_speed == 200
+      emit :orgasm_start
+      mock millis = () -> 60500
+      emit :tick
+      assert $ramp_speed == 20
+      mock millis = () -> 61000
+      emit :tick
+      assert $state == 4
+      emit :tick
+      assert $ramp_speed == 19
+    end
+  end
+
+  describe "Detection Armed" do
+    test "off: says so at the start" do
+      config do
+        bool enabled = true
+      end
+      mock get_system_config = (string key) -> "false"
+      emit :mode_set with 1
+      assert $state == 1
+      expect get_system_config called with "od_detection_armed"
+      expect notify called == 1 times
+      expect notify called with "post-orgasm-torture: Detection Armed is off, no third phase"
+    end
+  end
+
+  describe "with other plugins" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int random_extra_minutes = 2
+        int ramp_up_seconds = 0
+        bool lock_during_permit = true
+      end
+      mock random = (int lo, int hi) -> hi
+      emit :mode_set with 1
+      assert $extra_s == 120
+      mock random = (int lo, int hi) -> 0
+    end
+
+    test "another plugin's rest while edging: the same session goes on" do
+      mock millis = () -> 30000
+      emit :mode_set with 2
+      mock millis = () -> 40000
+      emit :mode_set with 1
+      assert $state == 1
+      assert $phase_start_ms == 0
+      assert $extra_s == 120
+      expect notify called == 1 times
+    end
+
+    test "the finish phase waits for the end of another plugin's rest" do
+      emit :mode_set with 2
+      mock millis = () -> 180000
+      emit :tick
+      assert $state == 1
+      expect request_motor_control not called
+      emit :mode_set with 1
+      emit :tick
+      assert $state == 2
+      expect request_motor_control called == 1 times
+    end
+
+    test "automatic mode started again after the session is no new one, after manual mode it is" do
+      mock millis = () -> 180000
+      emit :tick
+      emit :mode_set with 1
+      assert $state == 0
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $state == 0
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $state == 1
+    end
+
+    test "turned on in a session: waits for the next one" do
+      emit :mode_set with 0
+      config do
+        bool enabled = false
+      end
+      emit :mode_set with 1
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $state == 0
+    end
+
+    test "the motor is taken: lets go, unlocks, starts nothing" do
+      mock millis = () -> 180000
+      emit :tick
+      assert $state == 2
+      assert $locked == 1
+      mock get_motor_speed = () -> 0
+      emit :mode_set with 2
+      emit :tick
+      assert $state == 0
+      assert $locked == 0
+      expect set_motor_speed called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "a client that sets plugin mode takes nothing: goes on" do
+      mock millis = () -> 180000
+      emit :tick
+      mock get_motor_speed = () -> 200
+      emit :mode_set with 2
+      emit :tick
+      assert $state == 2
+    end
+
+    test "the end is tried again until the device is in manual mode, 5 times more at most" do
+      mock millis = () -> 180000
+      emit :tick
+      config do
+        bool enabled = false
+      end
+      emit :tick
+      assert $state == 5
+      # Another plugin starts automatic mode in between.
+      mock get_output_mode = () -> "automatic"
+      emit :mode_set with 1
+      assert $state == 5
+      mock millis = () -> 180300
+      emit :tick
+      assert $state == 5
+      assert $tries == 1
+      expect request_motor_control called == 2 times
+      expect set_motor_speed called == 3 times
+      mock millis = () -> 180600
+      emit :tick
+      mock millis = () -> 180900
+      emit :tick
+      mock millis = () -> 181200
+      emit :tick
+      mock millis = () -> 181500
+      emit :tick
+      assert $tries == 5
+      mock millis = () -> 181800
+      emit :tick
+      assert $state == 0
+      expect request_motor_control called == 6 times
     end
   end
 end
