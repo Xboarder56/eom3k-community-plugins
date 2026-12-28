@@ -132,6 +132,7 @@ deftest for PostOrgasmTorture do
       mock millis = () -> 61299
       emit :tick
       expect release_motor_control not called
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 61300
       emit :tick
       expect release_motor_control called == 1 times
@@ -270,6 +271,7 @@ deftest for PostOrgasmTorture do
       expect notify called with "post-orgasm-torture: time's up, motor stopped"
       expect release_motor_control not called
 
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 180300
       emit :tick
       expect release_motor_control called == 1 times
@@ -318,20 +320,19 @@ deftest for PostOrgasmTorture do
       expect unlock_controls called == 1 times
     end
 
-    test "automatic mode in the hold time starts a new session and leaves the motor alone" do
+    test "automatic mode in the hold time ends the session, starts none and leaves the motor alone" do
       emit :orgasm_start
       assert $state == 3
 
       mock get_output_mode = () -> "automatic"
       emit :mode_set with 1
-      assert $state == 1
-      assert $phase_start_ms == 60000
+      assert $state == 0
       expect unlock_controls called == 1 times
 
       mock millis = () -> 70000
       emit :tick
       emit :tick
-      assert $state == 1
+      assert $state == 0
       expect set_motor_speed called == 1 times
       expect release_motor_control not called
     end
@@ -353,6 +354,7 @@ deftest for PostOrgasmTorture do
       emit :tick
       expect set_motor_speed called with 0
       expect unlock_controls called == 1 times
+      mock get_output_mode = () -> "manual"
       mock millis = () -> 60300
       emit :tick
       expect release_motor_control called == 1 times
@@ -669,6 +671,128 @@ deftest for PostOrgasmTorture do
       expect get_system_config called with "od_detection_armed"
       expect notify called == 1 times
       expect notify called with "post-orgasm-torture: Detection Armed is off, no third phase"
+    end
+  end
+
+  describe "with other plugins" do
+    setup do
+      config do
+        bool enabled = true
+        int auto_edging_minutes = 1
+        int random_extra_minutes = 2
+        int ramp_up_seconds = 0
+        bool lock_during_permit = true
+      end
+      mock random = (int lo, int hi) -> hi
+      emit :mode_set with 1
+      assert $extra_s == 120
+      mock random = (int lo, int hi) -> 0
+    end
+
+    test "another plugin's rest while edging: the same session goes on" do
+      mock millis = () -> 30000
+      emit :mode_set with 2
+      mock millis = () -> 40000
+      emit :mode_set with 1
+      assert $state == 1
+      assert $phase_start_ms == 0
+      assert $extra_s == 120
+      expect notify called == 1 times
+    end
+
+    test "the finish phase waits for the end of another plugin's rest" do
+      emit :mode_set with 2
+      mock millis = () -> 180000
+      emit :tick
+      assert $state == 1
+      expect request_motor_control not called
+      emit :mode_set with 1
+      emit :tick
+      assert $state == 2
+      expect request_motor_control called == 1 times
+    end
+
+    test "automatic mode started again after the session is no new one, after manual mode it is" do
+      mock millis = () -> 180000
+      emit :tick
+      emit :mode_set with 1
+      assert $state == 0
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $state == 0
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $state == 1
+    end
+
+    test "turned on in a session: waits for the next one" do
+      emit :mode_set with 0
+      config do
+        bool enabled = false
+      end
+      emit :mode_set with 1
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $state == 0
+    end
+
+    test "the motor is taken: lets go, unlocks, starts nothing" do
+      mock millis = () -> 180000
+      emit :tick
+      assert $state == 2
+      assert $locked == 1
+      mock get_motor_speed = () -> 0
+      emit :mode_set with 2
+      emit :tick
+      assert $state == 0
+      assert $locked == 0
+      expect set_motor_speed called == 1 times
+      expect release_motor_control not called
+    end
+
+    test "a client that sets plugin mode takes nothing: goes on" do
+      mock millis = () -> 180000
+      emit :tick
+      mock get_motor_speed = () -> 200
+      emit :mode_set with 2
+      emit :tick
+      assert $state == 2
+    end
+
+    test "the end is tried again until the device is in manual mode, 5 times more at most" do
+      mock millis = () -> 180000
+      emit :tick
+      config do
+        bool enabled = false
+      end
+      emit :tick
+      assert $state == 5
+      # Another plugin starts automatic mode in between.
+      mock get_output_mode = () -> "automatic"
+      emit :mode_set with 1
+      assert $state == 5
+      mock millis = () -> 180300
+      emit :tick
+      assert $state == 5
+      assert $tries == 1
+      expect request_motor_control called == 2 times
+      expect set_motor_speed called == 3 times
+      mock millis = () -> 180600
+      emit :tick
+      mock millis = () -> 180900
+      emit :tick
+      mock millis = () -> 181200
+      emit :tick
+      mock millis = () -> 181500
+      emit :tick
+      assert $tries == 5
+      mock millis = () -> 181800
+      emit :tick
+      assert $state == 0
+      expect request_motor_control called == 6 times
     end
   end
 end

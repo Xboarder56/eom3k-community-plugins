@@ -41,14 +41,34 @@ you finish, and then it keeps going for a set time.
 
 You can end it at any time with STOP (unless the controls are locked, see above), by switching to
 manual (the motor then runs on, see above), or by turning the plugin off. Each ends the session and
-unlocks what the plugin locked. Starting automatic mode in the second or third phase ends the session
-and starts a new one, from the edging phase.
+unlocks what the plugin locked. Automatic mode chosen in
+the second or third phase, on the web page for example, ends the session too: the device then edges
+as usual, with its limit, until you stop it. For a new timed session press STOP, then AUTO.
 
 **Motor Max Speed** is the device's own setting (Edging Settings). If you change it during a session,
 on the web page for example, the motor follows within half a second, up or down; while it slows down
 at the end, only down. The plugin never sets a higher speed, and it changes no setting of the device.
 If the plugin cannot read the setting when edging is over, there is no finish phase: it says so, and
 the device goes on edging as usual. If a later reading fails, it keeps the last speed.
+
+## With other plugins
+
+- **A session starts only when automatic mode comes after manual mode.** Another plugin that starts
+  automatic mode again after a rest of its own (Dynamic Round Limits) does not start a session, and
+  does not set back the edging time or draw a new hidden time. Turned on in the middle of a session,
+  the plugin waits for the next one.
+- While another plugin has the motor, for its rest or its finish phase, phase 2 waits until automatic mode
+  is back.
+- If another plugin takes the motor in phase 2 or 3, this one lets go, unlocks what it locked and
+  starts nothing. If that plugin then starts automatic mode, the device goes on edging until you stop it.
+- At its own end it looks that the device is in manual mode, and stops the motor again if not, 5 times
+  more at most.
+- It goes with Dynamic Round Limits, Sensitivity Per Denial and the two lock plugins. With a lock's
+  game, whichever ends first ends the session: a lock with Unlock After Orgasm that reaches its goal
+  while you are edging runs its own finish phase, and there is no phase 2; and the end of phase 2 or 3
+  ends a lock's game that is still running, which opens the lock.
+- Do not use it with Edge Goal or another plugin that runs the motor after a goal, nor with SeriousKit
+  Pulse.
 
 ## Settings (`Menu → Plugin Settings → Post-Orgasm Torture`)
 
@@ -86,6 +106,8 @@ settings except the Wi-Fi password; there is no narrower one. The plugin reads o
   doing: the motor now takes 3 seconds to reach Motor Max Speed instead of going there at once.
 - It says at the start when Detection Armed is off.
 - A saved setting outside its range is held to the range.
+- Another plugin that starts automatic mode after a rest no longer starts a new session or a new edging
+  time. Automatic mode chosen in phase 2 or 3 no longer starts one either.
 - It needs firmware 2.1.3.
 
 ### 0.3.0

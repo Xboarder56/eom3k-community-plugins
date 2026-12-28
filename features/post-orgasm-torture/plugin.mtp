@@ -18,8 +18,13 @@
 # The device does not apply Motor Max Speed to a plugin, so this one reads the setting
 # itself, and follows a change of it during the session. It never sets a higher speed.
 #
-# STOP, manual mode, a new automatic session, and turning the plugin off all end
-# the sequence and release the controls this plugin has locked.
+# STOP, manual mode, automatic mode in phase 2 or 3, and turning the plugin off all
+# end the sequence and release the controls this plugin has locked.
+#
+# With other plugins: a session starts only when automatic mode comes after manual
+# mode, not when another plugin starts it again after a rest of its own. While another
+# plugin has the motor, phase 2 waits. If another one takes it in phase 2 or 3, this one
+# lets go and starts nothing. After its own end it looks that manual mode really holds.
 #
 # This is an original design against the current mt-actions host API; it does
 # not reference or reimplement any previously-removed code.
@@ -92,6 +97,12 @@ defplugin PostOrgasmTorture do
     int read_ms = 0
     # 1 while this plugin has the controls locked
     int locked = 0
+    # 1 from manual mode until automatic mode starts: only that is a new session
+    int fresh = 1
+    # 1 once another plugin has asked for the motor, until the mode is manual or automatic again
+    int taken = 0
+    # How often the end was tried
+    int tries = 0
   end
 
   # Notes on the runtime:
@@ -216,6 +227,7 @@ defplugin PostOrgasmTorture do
     at_ms = millis()
     $state = 5
     $phase_start_ms = at_ms
+    $tries = 0
     set_motor_speed(0)
     unlock()
     set_led_color(0, 0, 0)
@@ -223,15 +235,33 @@ defplugin PostOrgasmTorture do
   end
 
   on :mode_set with mode do
-    # Manual mode, which every STOP also sets, and automatic mode both take the motor back.
-    # (Mode 2 is a plugin taking the motor, which this one does itself.)
-    if mode == 0 or $state > 1 do
-      if mode < 2 do
-        end_session()
+    int new_session
+
+    # Mode 2 is a plugin taking the motor. This one does so in state 0, so in any other it is another
+    # plugin (or a client that sets the mode).
+    if mode == 2 do
+      if $state > 0 do
+        $taken = 1
       end
+      return 0
+    end
+    $taken = 0
+    new_session = $fresh
+
+    # Manual mode, which every STOP also sets.
+    if mode == 0 do
+      $fresh = 1
+      end_session()
+      return 0
     end
 
-    if mode == 1 and config.enabled and $state == 0 do
+    # Automatic mode takes the motor back too. Once the motor is stopped (state 5), the end goes on.
+    $fresh = 0
+    if $state > 1 and $state < 5 do
+      end_session()
+    end
+
+    if config.enabled and new_session == 1 do
       $state = 1
       $phase_start_ms = millis()
       $extra_s = random(0, setting("random_extra_minutes", 0, 180) * 60)
@@ -276,9 +306,15 @@ defplugin PostOrgasmTorture do
       return 0
     end
 
-    # The motor was taken back without this plugin hearing of it.
-    if $state > 1 do
+    if $state > 1 and $state < 5 do
+      # The motor was taken back without this plugin hearing of it.
       if strcmp(get_output_mode(), "plugin") != 0 do
+        end_session()
+        return 0
+      end
+
+      # Another plugin has asked for the motor, and the speed is not this one's any more.
+      if $taken == 1 and get_motor_speed() != $ramp_speed do
         end_session()
         return 0
       end
@@ -289,7 +325,9 @@ defplugin PostOrgasmTorture do
     if $state == 1 do
       limit_ms = (setting("auto_edging_minutes", 1, 300) * 60 + $extra_s) * 1000
 
-      if elapsed_ms >= limit_ms do
+      # Not in the rest or the finish phase of another plugin: that would start automatic mode again,
+      # or stop the motor, in the middle of phase 2.
+      if elapsed_ms >= limit_ms and $taken == 0 do
         # Without a Motor Max Speed there is no finish phase: the session is over and the device goes
         # on edging, with its limit. The state comes first, as a failed read ends this handler.
         $state = 0
@@ -370,8 +408,18 @@ defplugin PostOrgasmTorture do
       if elapsed_ms >= 300 or elapsed_ms < 0 do
         # Before the release: it sets manual mode, which comes back as mode_set 0.
         $state = 0
-        release_motor_control()
         unlock()
+        release_motor_control()
+
+        # Not manual: another plugin took the motor in the meantime, or started automatic mode. The
+        # session is over all the same: take it, stop it and hand it back once more.
+        if strcmp(get_output_mode(), "manual") != 0 and $tries < 5 do
+          $tries += 1
+          request_motor_control()
+          $state = 5
+          $phase_start_ms = millis()
+          set_motor_speed(0)
+        end
       end
     end
   end
