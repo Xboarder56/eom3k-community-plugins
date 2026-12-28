@@ -3,6 +3,7 @@
 
 deftest for OpensmarttimerLock do
   mock http_busy = () -> 0
+  mock get_system_config = (string key) -> "200"
   mock http_request = (string method, string url, string body) -> 1
   mock http_set_header = (string name, string value) -> 0
   mock http_json_string = (string path) -> ""
@@ -63,6 +64,22 @@ deftest for OpensmarttimerLock do
       emit :session_start with 1
       assert $game == 1
       assert $pending_start == 1
+    end
+
+    test "Motor Max Speed cannot be read: no finish phase, the lock opens" do
+      config do
+        bool enabled = true
+        int game_goal = 1
+        bool orgasm_unlock = true
+      end
+      mock get_system_config = (string key) -> ""
+      emit :mode_set with 1
+      emit :session_start with 0
+      emit :orgasm_denial with 600
+      assert $game == 0
+      assert $pending_release == 1
+      expect request_motor_control not called
+      expect set_motor_speed not called
     end
 
     test "AUTO in the finish phase ends it: no new game, no lock, until the next session" do
@@ -162,7 +179,7 @@ deftest for OpensmarttimerLock do
       emit :orgasm_denial with 310
       assert $game == 2
       expect request_motor_control called
-      expect set_motor_speed called with 255
+      expect set_motor_speed called with 200.0
       expect notify called with "Goal! Finish now"
 
       emit :tick with 30000

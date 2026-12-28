@@ -48,7 +48,7 @@ defplugin MagboundLock do
   @license      "MIT"
   @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
   @platforms    ["file:../../api/eom3k-2.1.3.json"]
-  @permissions  ["net:http", "arousal:read", "motor:write", "ui:notify"]
+  @permissions  ["net:http", "arousal:read", "motor:write", "ui:notify", "syscfg:read"]
 
   config do
     # Enable Smart Lock
@@ -461,15 +461,45 @@ defplugin MagboundLock do
     return round(delta_ms / 1000) |> to_string() |> concat(" +", $_, "s")
   end
 
+  # The device's Motor Max Speed (0-255), or -1. get_system_config returns text.
+  def motor_max() do
+    string text
+    int n
+    int i
+    int c
+    int value
+
+    text = get_system_config("motor_max_speed")
+    n = strlen(text)
+    return -1 if n < 1 or n > 3
+    i = 0
+    value = 0
+    while i < n do
+      c = charat(text, i)
+      return -1 if c < 48 or c > 57
+      value = value * 10 + c - 48
+      i += 1
+    end
+    return -1 if value > 255
+    return value
+  end
+
   # At the goal: with Unlock After Orgasm, run the motor so you can finish
   # (the lock opens when the orgasm is detected, or after Max Finish s);
   # otherwise open the lock right away.
   def goal_reached() do
+    int top
     int secs
     int at
     int len_ms
 
     if config.orgasm_unlock do
+      # The firmware does not hold a plugin to Motor Max Speed. If it cannot be read: no finish phase.
+      top = motor_max()
+      if top < 0 do
+        end_game("Goal! Unlocking", "goal, Motor Max Speed not read")
+        return 0
+      end
       secs = config.finish_max_s
       $game = 2
       # Since when and how long, not the time it ends: the device's clock turns negative after
@@ -479,7 +509,7 @@ defplugin MagboundLock do
       $finish_at_ms = at
       $finish_len_ms = len_ms
       request_motor_control()
-      set_motor_speed(255)
+      set_motor_speed(top)
       $shown_s = secs
       toast("Goal! Finish now")
       log("mb-lock: goal, finishing")

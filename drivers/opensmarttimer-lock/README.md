@@ -22,7 +22,7 @@ Set **Edge Goal** above 0, then press **AUTO** to start. The lock starts for **L
 The device edges you automatically and every edge counts toward the goal (`Edge 3/5 28:41`, with
 the lock time left). At the goal:
 
-- **Unlock After Orgasm** on: the plugin takes the motor at full speed so you can finish, and the
+- **Unlock After Orgasm** on: the plugin runs the motor at your Motor Max Speed so you can finish, and the
   lock opens right after the orgasm is detected. **Max Finish s** is only a safety cap if no
   orgasm is detected (for example when orgasm detection is not armed on the device).
 - **Unlock After Orgasm** off: the lock opens right away.
@@ -100,6 +100,9 @@ timer's activity list.
   (Dynamic Round Limits) counted as AUTO: the next game began, and the lock closed again, for as long as the
   session ran.
 - Turned on in the middle of a session, it waits for the next one.
+- **The finish phase runs at your Motor Max Speed,** no longer always at full speed. For this the plugin asks for
+  one more permission, `syscfg:read` (it reads that one setting), so it is updated on the web page, not on the
+  device's screen.
 
 ## Changes in 0.3.0 (from smart-lock 0.2.0)
 
