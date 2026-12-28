@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "Not yet tried on a real device. The endings Release, Ruin and Keep Going run the motor past the Arousal Limit, up to Motor Max, until an orgasm is detected (Keep Going: longer). If none is detected, it runs on for Release Max s, up to 10 minutes. Read its README first."
+}

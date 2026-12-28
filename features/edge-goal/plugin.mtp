@@ -1,0 +1,431 @@
+# Edge Goal: feature plugin for EOM3K (community firmware 2.1.3 or newer)
+#
+# A goal for an automatic edging session: a number of edges, or minutes, with a hidden random extra.
+# When it is reached, the session ends in one of four ways, drawn by chance with weights that the
+# user sets.
+#
+# How it works:
+# - Until the goal, automatic mode runs as always. The plugin only counts denials and minutes.
+# - The goal is checked at each denial, so the motor is off when it is reached. The plugin then takes
+#   the motor at 0 (request_motor_control) and draws the ending:
+#   0 Nothing     the session is over.
+#   1 Release     the motor ramps up, with no stop at the limit. When the orgasm is reported it fades
+#                 out over a few seconds.
+#   2 Ruin        the same ramp. When the orgasm is reported the motor is off at once.
+#   3 Keep Going  the same ramp. After the orgasm it goes on for "After Orgasm s", then fades out.
+# - Every ending: motor 0, and a second later manual mode.
+#
+# Safety:
+# - Off by default, and with the default weights the end is always Nothing.
+# - The firmware applies neither the Arousal Limit nor Motor Max to a plugin that has the motor. So
+#   this one reads Motor Max ten times a second and never sets more. If a step fails, the next one,
+#   a tenth of a second later, stops the motor.
+# - It writes no device setting and does not move the limit.
+# - Each phase with the motor on has a longest time, and Session Max is over all of them. Every
+#   setting is held to its range here too: a saved file can have any value.
+# - STOP, and turning the plugin off or removing it while it has the motor: the firmware sets motor 0
+#   and manual mode. Manual mode alone keeps the speed the motor has, so there the plugin sets the 0
+#   (let_go). It never starts automatic mode.
+# - stop() comes before anything that can fail. The first error ends a handler: what is left then is
+#   state 5, motor 0, about to be handed back.
+#
+# Runtime notes: times are differences of two readings of millis(), which the firmware works out
+# exactly from 2.1.3 on, also when the clock turns negative after 24.8 days. In a `def`, a global is
+# set only from a literal or a local: a call's result put straight into one is lost. An `int` can hold a fraction: speeds are rounded.
+#
+# Author: Xboarder56
+# License: MIT
+#
+defplugin EdgeGoal do
+  @display_name "Edge Goal"
+  @version      "0.1.0"
+  @sdk_version  "~> 1.1.0"
+  @type         "feature"
+  @description  "Ends an edging session after a number of edges or minutes, in a way drawn by chance"
+  @author       "Xboarder56"
+  @license      "MIT"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
+  @platforms    ["file:../../api/eom3k-2.1.3.json"]
+  @permissions  ["motor:read", "motor:write", "arousal:read", "syscfg:read", "ui:notify"]
+
+  config do
+    # Enable Edge Goal
+    bool enabled = false
+
+    # Goal 0=Edges 1=Min
+    int goal_type = 0, min: 0, max: 1
+
+    # Goal
+    int goal = 10, min: 1, max: 720
+
+    # Random Extra (hidden)
+    int random_extra = 0, min: 0, max: 100
+
+    # Session Max min
+    int session_max_min = 90, min: 5, max: 720
+
+    # End: Nothing
+    int end_nothing = 1, min: 0, max: 5
+
+    # End: Release
+    int end_release = 0, min: 0, max: 5
+
+    # End: Ruin
+    int end_ruin = 0, min: 0, max: 5
+
+    # End: Keep Going
+    int end_keep = 0, min: 0, max: 5
+
+    # Release Speed %
+    int release_pct = 100, min: 10, max: 100
+
+    # Release Ramp s
+    int ramp_s = 30, min: 5, max: 120
+
+    # Release Max s
+    int release_max_s = 120, min: 30, max: 600
+
+    # After Orgasm s
+    int after_s = 15, min: 1, max: 120
+
+    # Wave Low % (100=steady)
+    int wave_low_pct = 100, min: 10, max: 100
+
+    # Wave Period s
+    int wave_s = 2, min: 1, max: 30
+
+    # Show Messages
+    bool show_toasts = true
+  end
+
+  globals do
+    # 0 idle, 1 edging (automatic mode), 2 release, 3 after the orgasm, 4 fading out,
+    # 5 motor at 0, handed back a second later
+    int state = 0
+    # The ending drawn: 1 release, 2 ruin, 3 keep going
+    int ending = 0
+    # Edges in this session, and the hidden extra
+    int edges = 0
+    int extra = 0
+    # Clock readings: the session's start, the release's, this phase's, this wave's, the last step
+    int start_ms = 0
+    int run_ms = 0
+    int phase_ms = 0
+    int wave_ms = 0
+    int step_ms = 0
+    # Motor Max as last read, the speed set last, and the speed the fade began at
+    int top = 0
+    int speed = 0
+    int fade_from = 0
+    # 1 while a step works out and sets the speed
+    int busy = 0
+  end
+
+  # A setting, held to its range.
+  def clamp(int value, int low, int high) do
+    return low if value < low
+    return high if value > high
+    return value
+  end
+
+  def say(string msg) do
+    return 0 unless config.show_toasts
+    notify(msg)
+  end
+
+  # Take the motor, or keep it, at 0; tick hands it back a second later. Returns 0 if it was refused
+  # (a stop just now, or a firmware update): then nothing has changed, and tick sees the mode.
+  def stop() do
+    int now
+
+    request_motor_control()
+    return 0 if strcmp(get_output_mode(), "plugin") != 0
+    now = millis()
+    $phase_ms = now
+    $speed = 0
+    $state = 5
+    set_motor_speed(0)
+    return 1
+  end
+
+  # The mode is manual: the session is over. Manual mode goes on at the speed that a plugin has set
+  # last, so if this one had the motor running, it is taken once more, set to 0 and given back. (After
+  # a STOP it is at 0 already, and taking it is refused.)
+  def let_go() do
+    int was
+
+    was = $state
+    $state = 0
+    return 0 if was < 2 or get_motor_speed() == 0
+    request_motor_control()
+    if strcmp(get_output_mode(), "plugin") == 0 do
+      set_motor_speed(0)
+      release_motor_control()
+    end
+  end
+
+  # Motor Max Speed. The device gives it as text, and text of one digit counts as its character code
+  # ("9" as 57): with 00 in front it is always a number. No text would be 0, the motor off.
+  def read_max() do
+    int value
+
+    value = clamp(round(concat("00", get_system_config("motor_max_speed"))), 0, 255)
+    $top = value
+  end
+
+  # The endings that wait for an orgasm need the detection, which this plugin does not switch on.
+  def armed() do
+    return 1 if strcmp(get_system_config("od_detection_armed"), "true") == 0
+    return 0
+  end
+
+  # Draw the ending by the weights. All 0 is Nothing.
+  def draw() do
+    int release
+    int ruin
+    int keep
+    int total
+    int pick
+
+    release = clamp(config.end_release, 0, 5)
+    ruin = clamp(config.end_ruin, 0, 5)
+    keep = clamp(config.end_keep, 0, 5)
+    total = release + ruin + keep
+    return 0 if total == 0
+    return 0 if armed() == 0
+    total = total + clamp(config.end_nothing, 0, 5)
+    pick = random(1, total)
+    return 1 if pick <= release
+    pick = pick - release
+    return 2 if pick <= ruin
+    pick = pick - ruin
+    return 3 if pick <= keep
+    return 0
+  end
+
+  # The goal is reached, at a denial. The motor is taken at 0 first: if anything after that fails, the
+  # session ends as with Nothing.
+  def finish() do
+    int now
+    int kind
+    int value
+    string msg
+
+    return 0 if stop() == 0
+
+    now = millis()
+    value = now - $start_ms
+    value = round(value / 60000)
+    msg = concat("Goal reached: edges ", to_string($edges))
+    msg = concat(msg, concat(", min ", to_string(value)))
+
+    kind = draw()
+    if kind > 0 do
+      # The motor starts at the next step, in tick, which reads Motor Max first.
+      $ending = kind
+      $run_ms = now
+      $busy = 0
+      $state = 2
+    end
+    say(msg)
+  end
+
+  # The speed for now, never above Motor Max.
+  def level(int now) do
+    int want
+    int t
+    int span
+    int low
+
+    if $state == 4 do
+      t = now - $phase_ms
+      want = round($fade_from * (5000 - t) / 5000)
+      return clamp(want, 0, $top)
+    end
+
+    # The ramp goes on through an orgasm that comes before its end.
+    want = $top * clamp(config.release_pct, 10, 100) / 100
+    t = now - $run_ms
+    span = clamp(config.ramp_s, 5, 120) * 1000
+    if t < span do
+      want = want * t / span
+    end
+
+    low = clamp(config.wave_low_pct, 10, 100)
+    if $state == 3 and low < 100 do
+      # Down to the low share in the first half of the period, up again in the second.
+      span = clamp(config.wave_s, 1, 30) * 500
+      t = now - $wave_ms
+      if t >= span * 2 do
+        $wave_ms = now
+        t = 0
+      end
+      t = t - span
+      if t < 0 do
+        t = 0 - t
+      end
+      want = want * (low + (100 - low) * t / span) / 100
+    end
+    return clamp(round(want), 0, $top)
+  end
+
+  # One step with the motor in this plugin's hands. The ends come first, then the speed.
+  def drive(int now) do
+    int t
+    int value
+
+    t = now - $phase_ms
+    if $state == 5 do
+      return 0 if t < 1000
+      # Before the release: it sets manual mode, which comes back as mode_set 0.
+      $state = 0
+      release_motor_control()
+      return 0
+    end
+
+    # Turned off: the firmware stops the motor itself.
+    unless config.enabled do
+      stop()
+      return 0
+    end
+
+    # The last step failed, or something else has set the motor (another plugin, a client).
+    if $busy == 1 or get_motor_speed() != $speed do
+      stop()
+      say("Motor not under control: stopped")
+      return 0
+    end
+
+    if $state == 2 do
+      t = now - $run_ms
+      if t >= clamp(config.release_max_s, 30, 600) * 1000 do
+        stop()
+        say("No orgasm seen: stopped")
+        return 0
+      end
+    end
+
+    if $state == 3 and t >= clamp(config.after_s, 1, 120) * 1000 do
+      value = $speed
+      $fade_from = value
+      $phase_ms = now
+      $state = 4
+      t = 0
+    end
+
+    if $state == 4 and t >= 5000 do
+      stop()
+      say("Session over")
+      return 0
+    end
+
+    # An error from here on leaves the 1, and the next step stops the motor.
+    $busy = 1
+    read_max()
+    value = level(now)
+    if value != $speed do
+      $speed = value
+      set_motor_speed(value)
+    end
+    $busy = 0
+  end
+
+  on :mode_set with mode do
+    # An event that comes late, when the mode is another one again, says nothing: tick looks at the
+    # mode itself.
+    if mode == 0 and strcmp(get_output_mode(), "manual") == 0 do
+      let_go()
+    end
+
+    # In a session that is edging it is automatic mode again after another plugin's rest: go on.
+    # Later than that, the user has ended the session and begins a new one.
+    if mode == 1 and $state != 1 do
+      $state = 0
+      return 0 unless config.enabled
+      $edges = 0
+      $start_ms = millis()
+      $step_ms = $start_ms
+      $extra = random(0, clamp(config.random_extra, 0, 100))
+      $state = 1
+      if config.end_release > 0 or config.end_ruin > 0 or config.end_keep > 0 do
+        if armed() == 0 do
+          say("Orgasm detection is off: the end will be a stop")
+        end
+      end
+    end
+  end
+
+  on :orgasm_denial do
+    int goal
+
+    return 0 if $state != 1
+    return 0 unless config.enabled
+    $edges = $edges + 1
+    goal = clamp(config.goal, 1, 720) + $extra
+    if config.goal_type == 1 do
+      return 0 if millis() - $start_ms < goal * 60000
+    else
+      return 0 if $edges < goal
+    end
+    finish()
+  end
+
+  on :orgasm_start do
+    return 0 if $state != 2
+    if $ending == 2 do
+      stop()
+      say("Orgasm: stopped")
+      return 0
+    end
+    $phase_ms = millis()
+    $wave_ms = $phase_ms
+    if $ending == 3 do
+      $state = 3
+    else
+      $fade_from = $speed
+      $state = 4
+    end
+  end
+
+  on :tick do
+    int now
+    string mode
+
+    return 0 if $state == 0
+    now = millis()
+    return 0 if now - $step_ms < 100
+    $step_ms = now
+
+    mode = get_output_mode()
+    if strcmp(mode, "manual") == 0 do
+      # A stop or manual mode whose event is still to come.
+      let_go()
+      return 0
+    end
+
+    if $state == 1 do
+      # Turned off: automatic mode goes on as without the plugin.
+      unless config.enabled do
+        $state = 0
+        return 0
+      end
+    else
+      if strcmp(mode, "plugin") != 0 do
+        # Automatic mode, chosen by the user, its event still to come.
+        $state = 0
+        return 0
+      end
+    end
+
+    if $state < 5 and now - $start_ms >= clamp(config.session_max_min, 5, 720) * 60000 do
+      if stop() == 1 do
+        say("Session Max: stopped")
+      end
+      return 0
+    end
+
+    if $state > 1 do
+      drive(now)
+    end
+  end
+end
