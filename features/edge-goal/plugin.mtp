@@ -2,7 +2,7 @@
 #
 # A goal for an automatic edging session: a number of edges, or minutes, with a hidden random extra.
 # When it is reached, the session ends in one of four ways, drawn by chance with weights that the
-# user sets.
+# user sets, and partly earned: long rounds make the good endings more likely, short ones less.
 #
 # How it works:
 # - Until the goal, automatic mode runs as always. The plugin only counts denials and minutes.
@@ -13,7 +13,17 @@
 #                 out over a few seconds.
 #   2 Ruin        the same ramp. When the orgasm is reported the motor is off at once.
 #   3 Keep Going  the same ramp. After the orgasm it goes on for "After Orgasm s", then fades out.
+# - Luck, -100 to 100, starts at 0. A round (round_start to the denial) of "Good Round s" or more
+#   adds "Earned Step %", one shorter than "Short Round s" takes it off. At the draw the weights of
+#   Release and Keep Going count (100 + luck) times, those of Nothing and Ruin (100 - luck) times.
 # - Every ending: motor 0, and a second later manual mode.
+#
+# Together with other plugins:
+# - A session begins with the first automatic mode after manual mode. Automatic mode after plugin mode
+#   is the end of another plugin's rest: the session, its count and its Session Max go on.
+# - If another plugin takes the motor in an ending, or starts automatic mode, this one lets go and
+#   only watches Session Max (state 6). At an end it takes the motor back, up to five times, until the
+#   device is in manual mode.
 #
 # Safety:
 # - Off by default, and with the default weights the end is always Nothing.
@@ -88,6 +98,15 @@ defplugin EdgeGoal do
     # After Orgasm s
     int after_s = 15, min: 1, max: 120
 
+    # Earned Step %
+    int luck_step = 10, min: 0, max: 50
+
+    # Good Round s
+    int good_s = 60, min: 10, max: 600
+
+    # Short Round s
+    int short_s = 20, min: 5, max: 300
+
     # Wave Low % (100=steady)
     int wave_low_pct = 100, min: 10, max: 100
 
@@ -100,13 +119,24 @@ defplugin EdgeGoal do
 
   globals do
     # 0 idle, 1 edging (automatic mode), 2 release, 3 after the orgasm, 4 fading out,
-    # 5 motor at 0, handed back a second later
+    # 5 motor at 0, handed back a second later, 6 another plugin goes on: only Session Max is left
     int state = 0
+    # 1 from manual mode until automatic mode starts: only then a session begins
+    int fresh = 1
+    # How many of the mode_set 2 to come are this plugin's own, and how often it has tried to end the
+    # session
+    int asking = 0
+    int tries = 0
     # The ending drawn: 1 release, 2 ruin, 3 keep going
     int ending = 0
     # Edges in this session, and the hidden extra
     int edges = 0
     int extra = 0
+    # Rounds of Good Round s or more, the luck, and the round's start (1 in timed if it is known)
+    int held = 0
+    int luck = 0
+    int round_ms = 0
+    int timed = 0
     # Clock readings: the session's start, the release's, this phase's, this wave's, the last step
     int start_ms = 0
     int run_ms = 0
@@ -133,19 +163,46 @@ defplugin EdgeGoal do
     notify(msg)
   end
 
-  # Take the motor, or keep it, at 0; tick hands it back a second later. Returns 0 if it was refused
-  # (a stop just now, or a firmware update): then nothing has changed, and tick sees the mode.
-  def stop() do
-    int now
+  # Ask for the motor. Returns 0 if it was refused: a stop just now, or a firmware update.
+  def take() do
+    int n
 
     request_motor_control()
     return 0 if strcmp(get_output_mode(), "plugin") != 0
+    # Its mode_set 2 comes when this handler is over.
+    n = $asking + 1
+    $asking = n
+    return 1
+  end
+
+  # Take the motor, or keep it, at 0; tick hands it back a second later. Returns 0 if it was refused:
+  # then nothing has changed, and tick sees the mode.
+  def stop() do
+    int now
+
+    return 0 if take() == 0
     now = millis()
     $phase_ms = now
     $speed = 0
     $state = 5
     set_motor_speed(0)
     return 1
+  end
+
+  # The last message: why, and how it went.
+  def tell(string why) do
+    string text
+
+    text = concat(why, concat(". ", concat(to_string($edges), " edges, ")))
+    text = concat(text, concat(to_string($held), " held, luck "))
+    say(concat(text, concat(to_string($luck), " %")))
+  end
+
+  # End the session. Not said again if Session Max ends it once more after another plugin went on.
+  def over(string why) do
+    if stop() == 1 and $tries == 0 do
+      tell(why)
+    end
   end
 
   # The mode is manual: the session is over. Manual mode goes on at the speed that a plugin has set
@@ -156,11 +213,38 @@ defplugin EdgeGoal do
 
     was = $state
     $state = 0
-    return 0 if was < 2 or get_motor_speed() == 0
-    request_motor_control()
-    if strcmp(get_output_mode(), "plugin") == 0 do
+    return 0 if was < 2 or was == 6 or get_motor_speed() == 0
+    if take() == 1 do
       set_motor_speed(0)
       release_motor_control()
+    end
+  end
+
+  # A denial: was the round a good one? One whose start is not known counts for nothing.
+  def judge() do
+    int len
+    int step
+    int good
+    int short
+    int value
+
+    return 0 if $timed == 0
+    $timed = 0
+    len = millis() - $round_ms
+    step = clamp(config.luck_step, 0, 50)
+    good = clamp(config.good_s, 10, 600) * 1000
+    short = clamp(config.short_s, 5, 300) * 1000
+    value = $luck
+    if len >= good do
+      value = clamp(value + step, -100, 100)
+      $luck = value
+      value = $held + 1
+      $held = value
+      return 0
+    end
+    if len < short do
+      value = clamp(value - step, -100, 100)
+      $luck = value
     end
   end
 
@@ -179,27 +263,28 @@ defplugin EdgeGoal do
     return 0
   end
 
-  # Draw the ending by the weights. All 0 is Nothing.
+  # Draw the ending by the weights and the luck. If nothing is left to draw, it is Nothing.
   def draw() do
     int release
     int ruin
-    int keep
     int total
+    int up
+    int down
     int pick
 
-    release = clamp(config.end_release, 0, 5)
-    ruin = clamp(config.end_ruin, 0, 5)
-    keep = clamp(config.end_keep, 0, 5)
-    total = release + ruin + keep
-    return 0 if total == 0
     return 0 if armed() == 0
-    total = total + clamp(config.end_nothing, 0, 5)
+    up = 100 + $luck
+    down = 100 - $luck
+    release = clamp(config.end_release, 0, 5) * up
+    ruin = release + clamp(config.end_ruin, 0, 5) * down
+    up = ruin + clamp(config.end_keep, 0, 5) * up
+    total = up + clamp(config.end_nothing, 0, 5) * down
+    return 0 if total == 0
     pick = random(1, total)
+    return 0 if pick < 1
     return 1 if pick <= release
-    pick = pick - release
     return 2 if pick <= ruin
-    pick = pick - ruin
-    return 3 if pick <= keep
+    return 3 if pick <= up
     return 0
   end
 
@@ -208,26 +293,21 @@ defplugin EdgeGoal do
   def finish() do
     int now
     int kind
-    int value
-    string msg
 
     return 0 if stop() == 0
 
-    now = millis()
-    value = now - $start_ms
-    value = round(value / 60000)
-    msg = concat("Goal reached: edges ", to_string($edges))
-    msg = concat(msg, concat(", min ", to_string(value)))
-
     kind = draw()
-    if kind > 0 do
-      # The motor starts at the next step, in tick, which reads Motor Max first.
-      $ending = kind
-      $run_ms = now
-      $busy = 0
-      $state = 2
+    if kind == 0 do
+      tell("Goal reached")
+      return 0
     end
-    say(msg)
+    # The motor starts at the next step, in tick, which reads Motor Max first.
+    now = millis()
+    $ending = kind
+    $run_ms = now
+    $busy = 0
+    $state = 2
+    say("Goal reached")
   end
 
   # The speed for now, never above Motor Max.
@@ -277,9 +357,17 @@ defplugin EdgeGoal do
     t = now - $phase_ms
     if $state == 5 do
       return 0 if t < 1000
-      # Before the release: it sets manual mode, which comes back as mode_set 0.
-      $state = 0
       release_motor_control()
+      if strcmp(get_output_mode(), "manual") == 0 do
+        $state = 0
+        return 0
+      end
+      # Another plugin has taken the motor, or started automatic mode: once more.
+      value = $tries + 1
+      $tries = value
+      if value > 5 or stop() == 0 do
+        $state = 6
+      end
       return 0
     end
 
@@ -291,16 +379,14 @@ defplugin EdgeGoal do
 
     # The last step failed, or something else has set the motor (another plugin, a client).
     if $busy == 1 or get_motor_speed() != $speed do
-      stop()
-      say("Motor not under control: stopped")
+      over("Motor not under control")
       return 0
     end
 
     if $state == 2 do
       t = now - $run_ms
       if t >= clamp(config.release_max_s, 30, 600) * 1000 do
-        stop()
-        say("No orgasm seen: stopped")
+        over("No orgasm seen")
         return 0
       end
     end
@@ -314,8 +400,7 @@ defplugin EdgeGoal do
     end
 
     if $state == 4 and t >= 5000 do
-      stop()
-      say("Session over")
+      over("Session over")
       return 0
     end
 
@@ -331,18 +416,43 @@ defplugin EdgeGoal do
   end
 
   on :mode_set with mode do
+    int begins
+
     # An event that comes late, when the mode is another one again, says nothing: tick looks at the
     # mode itself.
     if mode == 0 and strcmp(get_output_mode(), "manual") == 0 do
+      $fresh = 1
       let_go()
     end
 
-    # In a session that is edging it is automatic mode again after another plugin's rest: go on.
-    # Later than that, the user has ended the session and begins a new one.
-    if mode == 1 and $state != 1 do
+    if mode == 2 and $asking > 0 do
+      $asking = $asking - 1
+      return 0
+    end
+
+    if $state > 1 and $state < 5 and mode > 0 do
+      # The mode is plugin mode again, and the speed is still this plugin's: a client has set it, and
+      # the motor would run on with nobody at it. So the session ends.
+      if mode == 2 and get_motor_speed() == $speed do
+        over("Motor not under control")
+        return 0
+      end
+      # Another plugin has taken the motor in this one's ending, or automatic mode has started.
+      $state = 6
+    end
+
+    if mode == 1 do
+      begins = $fresh
+      $fresh = 0
+      return 0 if begins == 0
       $state = 0
       return 0 unless config.enabled
       $edges = 0
+      $held = 0
+      $luck = 0
+      $timed = 0
+      $tries = 0
+      $asking = 0
       $start_ms = millis()
       $step_ms = $start_ms
       $extra = random(0, clamp(config.random_extra, 0, 100))
@@ -355,12 +465,18 @@ defplugin EdgeGoal do
     end
   end
 
+  on :round_start do
+    $round_ms = millis()
+    $timed = 1
+  end
+
   on :orgasm_denial do
     int goal
 
     return 0 if $state != 1
     return 0 unless config.enabled
     $edges = $edges + 1
+    judge()
     goal = clamp(config.goal, 1, 720) + $extra
     if config.goal_type == 1 do
       return 0 if millis() - $start_ms < goal * 60000
@@ -373,8 +489,7 @@ defplugin EdgeGoal do
   on :orgasm_start do
     return 0 if $state != 2
     if $ending == 2 do
-      stop()
-      say("Orgasm: stopped")
+      over("Orgasm")
       return 0
     end
     $phase_ms = millis()
@@ -403,28 +518,26 @@ defplugin EdgeGoal do
       return 0
     end
 
-    if $state == 1 do
-      # Turned off: automatic mode goes on as without the plugin.
+    if $state == 1 or $state == 6 do
+      # Turned off: the device goes on as without the plugin.
       unless config.enabled do
         $state = 0
         return 0
       end
     else
-      if strcmp(mode, "plugin") != 0 do
-        # Automatic mode, chosen by the user, its event still to come.
-        $state = 0
+      if $state < 5 and strcmp(mode, "plugin") != 0 do
+        # Automatic mode, its event still to come.
+        $state = 6
         return 0
       end
     end
 
-    if $state < 5 and now - $start_ms >= clamp(config.session_max_min, 5, 720) * 60000 do
-      if stop() == 1 do
-        say("Session Max: stopped")
-      end
+    if $state != 5 and now - $start_ms >= clamp(config.session_max_min, 5, 720) * 60000 do
+      over("Session Max")
       return 0
     end
 
-    if $state > 1 do
+    if $state > 1 and $state < 6 do
       drive(now)
     end
   end

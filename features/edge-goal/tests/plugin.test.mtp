@@ -56,7 +56,7 @@ deftest for EdgeGoal do
       assert $state == 5
       expect request_motor_control called 1 times
       expect set_motor_speed called with 0
-      expect notify called with "Goal reached: edges 3, min 23"
+      expect notify called with "Goal reached. 3 edges, 0 held, luck 0 %"
       expect notify called 1 times
     end
 
@@ -140,7 +140,7 @@ deftest for EdgeGoal do
       emit :tick with 300100
       assert $state == 5
       expect set_motor_speed called with 0
-      expect notify called with "Session Max: stopped"
+      expect notify called with "Session Max. 0 edges, 0 held, luck 0 %"
     end
 
     test "refused motor: nothing changes, the next denial tries again" do
@@ -186,11 +186,18 @@ deftest for EdgeGoal do
       mock millis = () -> 1000
       emit :tick with 1000
       expect release_motor_control called 1 times
+      # Still plugin mode: another plugin has the motor. Taken once more, at 0.
+      assert $state == 5
+      expect request_motor_control called 2 times
+      mock millis = () -> 2000
+      emit :tick with 2000
+      expect release_motor_control called 2 times
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
       assert $state == 0
       mock millis = () -> 9000
       emit :tick with 9000
-      expect release_motor_control called 1 times
-      expect set_motor_speed called 1 times
+      expect release_motor_control called 2 times
       expect start_automatic_control not called
     end
   end
@@ -206,19 +213,19 @@ deftest for EdgeGoal do
       mock random = (int lo, int hi) -> 1
       call draw()
       assert result == 1
-      mock random = (int lo, int hi) -> 2
+      mock random = (int lo, int hi) -> 200
       call draw()
       assert result == 1
-      mock random = (int lo, int hi) -> 3
+      mock random = (int lo, int hi) -> 201
       call draw()
       assert result == 2
-      mock random = (int lo, int hi) -> 5
+      mock random = (int lo, int hi) -> 500
       call draw()
       assert result == 2
-      mock random = (int lo, int hi) -> 6
+      mock random = (int lo, int hi) -> 501
       call draw()
       assert result == 3
-      mock random = (int lo, int hi) -> 7
+      mock random = (int lo, int hi) -> 601
       call draw()
       assert result == 0
     end
@@ -237,7 +244,7 @@ deftest for EdgeGoal do
         int end_release = 900
         int end_ruin = 1
       end
-      mock random = (int lo, int hi) -> 6
+      mock random = (int lo, int hi) -> 501
       call draw()
       assert result == 2
     end
@@ -256,7 +263,8 @@ deftest for EdgeGoal do
       expect notify called 1 times
       emit :orgasm_denial with 200
       assert $state == 5
-      expect set_motor_speed called 1 times
+      expect set_motor_speed called with 0
+      assert $speed == 0
       expect set_system_config not called
     end
 
@@ -342,7 +350,7 @@ deftest for EdgeGoal do
       emit :tick with 60100
       assert $state == 5
       expect set_motor_speed called with 0
-      expect notify called with "No orgasm seen: stopped"
+      expect notify called with "No orgasm seen. 2 edges, 0 held, luck 0 %"
     end
 
     test "Keep Going: on for its time, then fades out" do
@@ -365,7 +373,7 @@ deftest for EdgeGoal do
       mock millis = () -> 45000
       emit :tick with 45000
       assert $state == 5
-      expect notify called with "Session over"
+      expect notify called with "Session over. 2 edges, 0 held, luck 0 %"
     end
 
     test "a second report changes nothing" do
@@ -462,7 +470,7 @@ deftest for EdgeGoal do
       mock millis = () -> 20100
       emit :tick with 20100
       assert $state == 5
-      expect notify called with "Motor not under control: stopped"
+      expect notify called with "Motor not under control. 2 edges, 0 held, luck 0 %"
     end
 
     test "Session Max holds here too" do
@@ -474,7 +482,7 @@ deftest for EdgeGoal do
       mock millis = () -> 300000
       emit :tick with 300000
       assert $state == 5
-      expect notify called with "Session Max: stopped"
+      expect notify called with "Session Max. 2 edges, 0 held, luck 0 %"
     end
 
     test "saved times and speeds out of range are held to it" do
@@ -498,14 +506,44 @@ deftest for EdgeGoal do
       assert $state == 5
     end
 
-    test "automatic mode by the user begins a new session" do
+    test "automatic mode in an ending: let go, no new session, Session Max stays" do
       mock millis = () -> 20000
       emit :tick with 20000
       mock get_output_mode = () -> "automatic"
       emit :mode_set with 1
-      assert $state == 1
-      assert $edges == 0
+      assert $state == 6
+      assert $edges == 2
+      emit :orgasm_denial with 200
+      emit :orgasm_start with 500
+      assert $state == 6
       expect set_motor_speed called 2 times
+      mock get_output_mode = () -> "plugin"
+      mock millis = () -> 5400000
+      emit :tick with 5400000
+      assert $state == 5
+      expect set_motor_speed called 3 times
+    end
+
+    test "another plugin takes the motor in an ending: let go" do
+      # The device tells the plugin of its own request first
+      emit :mode_set with 2
+      assert $state == 2
+      mock get_motor_speed = () -> 255
+      emit :mode_set with 2
+      assert $state == 6
+      mock millis = () -> 20000
+      emit :tick with 20000
+      expect set_motor_speed called 1 times
+    end
+
+    test "plugin mode set by a client: nobody else has the motor, so off" do
+      emit :mode_set with 2
+      mock millis = () -> 20000
+      emit :tick with 20000
+      mock get_motor_speed = () -> 100
+      emit :mode_set with 2
+      assert $state == 5
+      expect set_motor_speed called with 0
     end
 
     test "no setting and no limit is ever written" do
@@ -514,6 +552,261 @@ deftest for EdgeGoal do
       emit :orgasm_start with 500
       expect set_system_config not called
       expect set_arousal_threshold_offset not called
+    end
+  end
+
+  describe "luck" do
+    setup do
+      config do
+        bool enabled = true
+        int goal = 200
+        int luck_step = 30
+      end
+      mock random = (int lo, int hi) -> 0
+      emit :mode_set with 1
+      emit :round_start with 0
+    end
+
+    test "a long round adds, a short one takes off, one in between changes nothing" do
+      mock millis = () -> 60000
+      emit :orgasm_denial with 200
+      assert $luck == 30
+      assert $held == 1
+      # The pause is not part of the round
+      mock millis = () -> 100000
+      emit :round_start with 1
+      mock millis = () -> 119999
+      emit :orgasm_denial with 200
+      assert $luck == 0
+      emit :round_start with 1
+      mock millis = () -> 139999
+      emit :orgasm_denial with 200
+      assert $luck == 0
+      emit :round_start with 1
+      mock millis = () -> 199998
+      emit :orgasm_denial with 200
+      assert $luck == 0
+      assert $held == 1
+      assert $edges == 4
+    end
+
+    test "a round without a known start counts for nothing" do
+      mock millis = () -> 60000
+      emit :orgasm_denial with 200
+      mock millis = () -> 160000
+      emit :orgasm_denial with 200
+      assert $luck == 30
+      assert $edges == 2
+    end
+
+    test "only short rounds: -100 at the least" do
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      emit :orgasm_denial with 200
+      assert $luck == -90
+      emit :round_start with 1
+      emit :orgasm_denial with 200
+      assert $luck == -100
+      emit :round_start with 1
+      emit :orgasm_denial with 200
+      assert $luck == -100
+      assert $held == 0
+    end
+
+    test "only long rounds: 100 at the most" do
+      mock millis = () -> 100000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 200000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 300000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 400000
+      emit :orgasm_denial with 200
+      assert $luck == 100
+      assert $held == 4
+    end
+
+    test "Short above Good counts as Good" do
+      config do
+        bool enabled = true
+        int goal = 200
+        int luck_step = 10
+        int good_s = 30
+        int short_s = 300
+      end
+      mock millis = () -> 30000
+      emit :orgasm_denial with 200
+      assert $luck == 10
+      emit :round_start with 1
+      mock millis = () -> 59999
+      emit :orgasm_denial with 200
+      assert $luck == 0
+    end
+
+    test "step 0: chance alone" do
+      config do
+        bool enabled = true
+        int goal = 200
+        int luck_step = 0
+      end
+      emit :orgasm_denial with 200
+      assert $luck == 0
+    end
+
+    test "another plugin's rest keeps it, a new session does not" do
+      mock millis = () -> 60000
+      emit :orgasm_denial with 200
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $luck == 30
+      assert $held == 1
+      assert $start_ms == 0
+      mock get_output_mode = () -> "manual"
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $luck == 0
+      assert $held == 0
+      assert $start_ms == 60000
+    end
+
+    # `call` runs a function with fresh variables, so the draw with a luck is tested at the goal.
+    test "luck -100, lowest pick: Ruin, not Release" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 50
+        int end_nothing = 1
+        int end_release = 5
+        int end_ruin = 1
+        int end_keep = 5
+      end
+      mock millis = () -> 0
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 0
+      mock random = (int lo, int hi) -> 1
+      emit :orgasm_denial with 200
+      assert $state == 2
+      assert $ending == 2
+    end
+
+    test "luck -100, highest pick: Nothing, not Keep Going" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 50
+        int end_nothing = 1
+        int end_release = 5
+        int end_ruin = 1
+        int end_keep = 5
+      end
+      mock millis = () -> 0
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 0
+      mock random = (int lo, int hi) -> 400
+      emit :orgasm_denial with 200
+      assert $state == 5
+    end
+
+    test "luck 100, lowest pick: Release" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 50
+        int end_nothing = 5
+        int end_release = 1
+        int end_ruin = 5
+        int end_keep = 1
+      end
+      mock millis = () -> 100000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 200000
+      mock random = (int lo, int hi) -> 1
+      emit :orgasm_denial with 200
+      assert $state == 2
+      assert $ending == 1
+    end
+
+    test "luck 100, highest pick: Keep Going, not Nothing or Ruin" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 50
+        int end_nothing = 5
+        int end_release = 1
+        int end_ruin = 5
+        int end_keep = 1
+      end
+      mock millis = () -> 100000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 200000
+      mock random = (int lo, int hi) -> 400
+      emit :orgasm_denial with 200
+      assert $state == 2
+      assert $ending == 3
+    end
+
+    test "luck 50 shares: 150 150 50 50 for four weights of 1" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 25
+        int end_nothing = 1
+        int end_release = 1
+        int end_ruin = 1
+        int end_keep = 1
+      end
+      mock millis = () -> 100000
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 200000
+      mock random = (int lo, int hi) -> 151
+      emit :orgasm_denial with 200
+      assert $state == 2
+      assert $ending == 2
+    end
+
+    test "luck -50 shares: 50 50 150 150" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 25
+        int end_nothing = 1
+        int end_release = 1
+        int end_ruin = 1
+        int end_keep = 1
+      end
+      mock millis = () -> 0
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      mock millis = () -> 0
+      mock random = (int lo, int hi) -> 51
+      emit :orgasm_denial with 200
+      assert $state == 2
+      assert $ending == 2
+    end
+
+    test "luck -100 with only good endings chosen: Nothing" do
+      config do
+        bool enabled = true
+        int goal = 2
+        int luck_step = 50
+        int end_nothing = 0
+        int end_release = 5
+        int end_keep = 5
+      end
+      emit :orgasm_denial with 200
+      emit :round_start with 1
+      emit :orgasm_denial with 200
+      assert $state == 5
     end
   end
 
@@ -533,7 +826,7 @@ deftest for EdgeGoal do
       emit :orgasm_start with 500
       assert $state == 5
       expect set_motor_speed called with 0
-      expect notify called with "Orgasm: stopped"
+      expect notify called with "Orgasm. 2 edges, 0 held, luck 0 %"
     end
 
     test "Release: fades out" do
