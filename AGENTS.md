@@ -81,6 +81,31 @@ it only when the owner asks.
 - **Do not commit** addresses of real devices (network or Bluetooth), Wi-Fi names, passwords,
   people's names, or anything from a recording of a real session. Examples use made-up values.
 
+## Plugins together
+
+Users run several plugins at once, and a plugin hears what the others do as if the user had done it. On
+2026-12-27 a lock plugin and Dynamic Round Limits, each fine alone, started the lock 37 times in three simulated
+hours after one press of AUTO. So:
+
+- **`mode_set` 1 is not always the user.** `start_automatic_control` sends it too. What begins something for the
+  user (a game, a lock, a count, a time limit) begins it only when mode 1 comes after mode 0. Mode 2 and then 1 is
+  another plugin's rest: the session goes on, and nothing is counted from the start again.
+- **An end is an end.** What ends a session goes to manual mode and looks once more that the device is there:
+  another plugin may have taken the motor in between, and would start automatic mode again.
+- **The motor can be taken at any moment.** Before you take it: did another plugin just do so, at the same denial
+  (`mode_set` 2 without your own request)? While you have it: is the speed still the one you set? If not, let go
+  of everything and start nothing.
+- **Never start automatic mode unless your own rest is still running.**
+- **Everything that locks, runs the motor or adds time has a longest time of its own,** counted from the user's
+  AUTO, that no event of another plugin can set back.
+- **The order in which plugins load is not fixed,** and handlers of one event run in that order. Try both.
+- One plugin at a time for a rest, for the speed scale, and for what happens after the goal (a lock's finish phase,
+  Post-Orgasm Torture, Edge Goal). Say in the README with which others it does not go.
+
+Tests with mocks show one plugin alone. Before a release run the plugin together with each lock, Dynamic Round
+Limits and Post-Orgasm Torture on the firmware's own code, in both orders, for some simulated hours after one
+press of AUTO, and count: how often did the lock start, how long was it closed, did the motor and the session end?
+
 ## Reviewing a plugin
 
 - What can it switch on, and what switches that off at every end: turned off, removed, updated, toy
@@ -90,5 +115,6 @@ it only when the owner asks.
 - Does it need each permission it asks for? With `net:http`: what does it send where, and does it
   skip the certificate check (`flags` 1)?
 - What happens on the oldest firmware its `@platforms` allows?
+- What does it do next to a lock plugin and next to one that rests ("Plugins together")?
 - Do the tests cover stops and failures? They run against mocks: they show the plugin's logic, not
   what a toy does. Until someone has tried the hardware, the warning says so.

@@ -33,7 +33,7 @@
 #
 defplugin OpensmarttimerLock do
   @display_name "OpenSmartTimer Lock"
-  @version      "0.3.1"
+  @version      "0.3.2"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Edging game and edge penalties for a MagBound lock timer running OpenSmartTimer, over Wi-Fi"
@@ -78,6 +78,9 @@ defplugin OpensmarttimerLock do
   globals do
     # 0 idle, 1 edging, 2 finishing, 3 stopping the motor
     int game = 0
+    # 1 from manual mode until automatic mode starts: only then is AUTO a user's new session. Another
+    # plugin also starts automatic mode, after a rest of its own (Dynamic Round Limits).
+    int fresh = 1
     int edges = 0
     int finish_at_ms = 0
     int finish_len_ms = 0
@@ -370,10 +373,21 @@ defplugin OpensmarttimerLock do
   end
 
   on :mode_set with mode do
+    int new_session
+
+    # Also while the plugin is off: turned on in a session, it waits for the next one.
+    new_session = $fresh
+    if mode == 0 do
+      $fresh = 1
+    end
+    if mode == 1 do
+      $fresh = 0
+    end
     return 0 unless config.enabled
 
-    # Pressing AUTO starts the game.
+    # Pressing AUTO starts the game: once in a session, never again by itself.
     if mode == 1 and $game == 0 and config.game_goal > 0 do
+      return 0 if new_session == 0
       $game = 1
       $edges = 0
       # A new game ends the last game's unlock retries, and drops a time

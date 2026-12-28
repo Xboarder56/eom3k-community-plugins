@@ -208,6 +208,43 @@ deftest for DynamicRoundLimits do
       assert $resting == 0
     end
 
+    test "another plugin has taken the motor at this denial: no rest, only a lower speed" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      emit :mode_set with 2
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      expect request_motor_control not called
+      expect set_motor_speed not called
+      expect set_motor_scale called with 85
+      assert $resting == 0
+      # The next session is as always.
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $taken == 0
+    end
+
+    test "another plugin takes the motor in the rest: the rest is over, nothing is started" do
+      config do
+        bool enabled = true
+      end
+      emit :mode_set with 1
+      mock millis = () -> 84000
+      emit :orgasm_denial with 200
+      emit :mode_set with 2
+      assert $resting == 1
+      assert $taken == 0
+      mock get_motor_speed = () -> 255
+      emit :tick with 85000
+      assert $resting == 0
+      mock get_motor_speed = () -> 0
+      emit :tick with 300000
+      expect start_automatic_control not called
+      expect release_motor_control not called
+    end
+
     test "the next round starts from the hand-back" do
       config do
         bool enabled = true

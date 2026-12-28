@@ -1036,6 +1036,42 @@ deftest for MagboundLock do
   end
 
   describe "game and motor" do
+    test "automatic mode started again by another plugin is no new game, and locks nothing" do
+      config do
+        bool enabled = true
+        int game_goal = 1
+        int lock_min = 30
+      end
+      emit :mode_set with 1
+      assert $game == 1
+      emit :orgasm_denial with 600
+      assert $game == 0
+      # Another plugin's rest: it takes the motor, then starts automatic mode.
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $game == 0
+      assert $pending_start == 0
+      # The user's next session is a new game.
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $game == 1
+      assert $pending_start == 1
+    end
+
+    test "turned on in a session: the game waits for the next one" do
+      emit :mode_set with 1
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $game == 0
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $game == 1
+    end
+
     # The device's clock turns negative after 24.8 days: 20 s into the finish phase here.
     test "the finish phase ends across the clock's turn, and so does the motor's stop" do
       config do

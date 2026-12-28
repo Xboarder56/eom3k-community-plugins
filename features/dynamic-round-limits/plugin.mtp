@@ -43,7 +43,7 @@
 #
 defplugin DynamicRoundLimits do
   @display_name "Dynamic Round Limits"
-  @version      "0.1.1"
+  @version      "0.1.2"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "After a short round, a long rest and a lower top speed for the next rounds"
@@ -91,6 +91,8 @@ defplugin DynamicRoundLimits do
     # 0 no rest; 1 resting (timed part); 3 timed part over, waiting for the resume level;
     # 2 an orgasm was reported, or the plugin turned off: hand back to manual on a later tick
     int resting = 0
+    # 1 while another plugin has the motor
+    int taken = 0
     # Second (uptime) at which the current round started
     int round_start_s = 0
     # Length of the last round, seconds
@@ -122,7 +124,8 @@ defplugin DynamicRoundLimits do
     $acts = v
     msg = concat("Short round ", to_string(len), " s")
 
-    if config.do_rest do
+    # Not if another plugin has taken the motor at this denial (a lock's finish phase, for example).
+    if config.do_rest and $taken == 0 do
       request_motor_control()
       # Refused (a firmware update running): no rest.
       if holding() == 1 do
@@ -165,6 +168,13 @@ defplugin DynamicRoundLimits do
       return 0
     end
 
+    # The motor runs: another plugin has taken it (this one only ever sets 0). The rest is over, and
+    # automatic mode is not this plugin's to start any more.
+    if get_motor_speed() > 0 do
+      $resting = 0
+      return 0
+    end
+
     if $resting == 2 do
       # At least a second after the rest began, so the 0 has been written to the motor.
       left = now - $rest_start_s
@@ -201,6 +211,13 @@ defplugin DynamicRoundLimits do
   end
 
   on :mode_set with mode do
+    # Mode 2 without a rest of this plugin: another one has taken the motor. The firmware says so before
+    # it goes on to this plugin's own handler of the same denial.
+    $taken = 0
+    if mode == 2 and $resting == 0 do
+      $taken = 1
+    end
+
     if mode == 0 do
       $session = 0
       $resting = 0

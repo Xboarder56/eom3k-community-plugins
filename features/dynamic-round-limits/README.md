@@ -106,6 +106,13 @@ a session, it starts with the next automatic session.
 - Times are in whole seconds. If the device's uptime clock wraps around (after about 24 days),
   that round counts as long and a running rest goes straight to the resume-level wait.
 
+## With other plugins
+
+- When another plugin takes the motor at the same denial, for example the finish phase of a lock plugin, there is
+  no rest, and the lower speed still counts. When one takes it during a rest, the rest is over and automatic mode is
+  not started again. (Up to 0.1.1 the rest ended a lock's finish phase, and a new lock game could begin after every rest.)
+- Use only one plugin that rests or sets the speed scale.
+
 ## Firmware
 
 The firmware says when each round starts (`round_start`, from 2.1.3-rc.4 on). On earlier release

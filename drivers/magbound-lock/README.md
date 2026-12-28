@@ -121,6 +121,14 @@ total, and sets it. So:
 - After a request is refused for lack of memory on the device, the plugin waits 1 s before the
   next one.
 
+## Changes in 0.3.2
+
+- **A game, and the lock with it, starts only when automatic mode comes after manual mode:** you press AUTO on
+  the device, the web page or a phone. Up to 0.3.1 another plugin that starts automatic mode again after a rest
+  of its own (Dynamic Round Limits) counted as AUTO: the next game began, and the lock closed again, for as
+  long as the session ran.
+- Turned on in the middle of a session, it waits for the next one.
+
 ## Changes in 0.3.0 (from smart-lock 0.2.0)
 
 - Split from `smart-lock`: this plugin speaks only the stock firmware's text routes. There is no
