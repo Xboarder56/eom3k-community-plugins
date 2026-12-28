@@ -88,7 +88,8 @@ Users run several plugins at once, and a plugin hears what the others do as if t
 hours after one press of AUTO. So:
 
 - **`mode_set` 1 is not always the user.** `start_automatic_control` sends it too. What begins something for the
-  user (a game, a lock, a count, a time limit) begins it only when mode 1 comes after mode 0. Mode 2 and then 1 is
+  user (a game, a lock, a count, a time limit) begins with `session_start` (firmware 2.1.3-rc.4 and newer), which
+  comes only when a person did it. Without that event: only when mode 1 comes after mode 0. Mode 2 and then 1 is
   another plugin's rest: the session goes on, and nothing is counted from the start again.
 - **An end is an end.** What ends a session goes to manual mode and looks once more that the device is there:
   another plugin may have taken the motor in between, and would start automatic mode again.

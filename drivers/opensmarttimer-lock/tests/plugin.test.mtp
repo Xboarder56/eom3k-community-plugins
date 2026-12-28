@@ -17,6 +17,7 @@ deftest for OpensmarttimerLock do
   describe "safety defaults" do
     test "does nothing when disabled" do
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 350
       emit :orgasm_start
       emit :tick with 2000
@@ -33,6 +34,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       assert $game == 0
       expect notify not called
     end
@@ -46,10 +48,11 @@ deftest for OpensmarttimerLock do
         int lock_min = 30
       end
       emit :mode_set with 1
+      emit :session_start with 0
       assert $game == 1
       emit :orgasm_denial with 600
       assert $game == 0
-      # Another plugin's rest: it takes the motor, then starts automatic mode.
+      # Another plugin's rest: it takes the motor, then starts automatic mode. No person did.
       emit :mode_set with 2
       emit :mode_set with 1
       assert $game == 0
@@ -57,21 +60,30 @@ deftest for OpensmarttimerLock do
       # The user's next session is a new game.
       emit :mode_set with 0
       emit :mode_set with 1
+      emit :session_start with 1
       assert $game == 1
       assert $pending_start == 1
     end
 
-    test "turned on in a session: the game waits for the next one" do
-      emit :mode_set with 1
+    test "AUTO in the finish phase ends it: no new game, no lock, until the next session" do
       config do
         bool enabled = true
-        int game_goal = 5
+        int game_goal = 1
+        int lock_min = 30
+        bool orgasm_unlock = true
       end
-      emit :mode_set with 2
       emit :mode_set with 1
+      emit :session_start with 0
+      emit :orgasm_denial with 600
+      assert $game == 2
+      emit :mode_set with 1
+      emit :session_start with 1
       assert $game == 0
+      assert $pending_start == 0
+      assert $pending_release == 1
       emit :mode_set with 0
       emit :mode_set with 1
+      emit :session_start with 0
       assert $game == 1
     end
 
@@ -83,6 +95,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       assert $game == 1
       expect notify called with "Edge game: 0/5"
     end
@@ -95,6 +108,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       expect notify called with "Edge 1/3"
       emit :orgasm_denial with 310
@@ -118,6 +132,7 @@ deftest for OpensmarttimerLock do
 
       mock millis = () -> 2147463648
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :orgasm_denial with 310
       assert $game == 2
@@ -142,6 +157,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :orgasm_denial with 310
       assert $game == 2
@@ -189,6 +205,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       assert $game == 0
       assert $pending_release == 1
@@ -207,6 +224,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :mode_set with 0
       assert $game == 0
@@ -224,6 +242,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       assert $game == 2
       emit :mode_set with 0
@@ -245,6 +264,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       expect notify called with "Edge 1/10 +45s"
       emit :tick with 1100
@@ -311,6 +331,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :tick with 1100
       emit :http_response with 200
@@ -327,6 +348,7 @@ deftest for OpensmarttimerLock do
       assert $pending_delta_ms == 0
       emit :mode_set with 2
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :orgasm_denial with 300
       assert $added_ms == 1800000
@@ -342,6 +364,7 @@ deftest for OpensmarttimerLock do
 
       $added_ms = 900000
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 200
       assert $added_ms == 0
@@ -369,6 +392,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       assert $game == 2
       emit :orgasm_start
@@ -396,6 +420,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :orgasm_start
       assert $game == 0
@@ -458,6 +483,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       expect http_request called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
       emit :http_response with 200
@@ -472,6 +498,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 409
       expect notify called with "Lock already active?"
@@ -486,6 +513,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with -1
       assert $pending_start == 1
@@ -505,6 +533,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :mode_set with 0
       emit :tick with 1100
       expect http_request not called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
@@ -519,6 +548,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       expect http_request not called with "POST", "http://smarttimer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
       expect http_request called with "GET", "http://smarttimer.local/api/v1/status", ""
@@ -532,6 +562,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 200
       assert $lock_left_ms == 600000
@@ -549,6 +580,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 300
       emit :tick with 11000
       expect notify called with "Finish: 30s"
@@ -568,6 +600,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       expect http_request called with "POST", "http://timer.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
       # STOP while the start is in flight, then the start times out.
@@ -626,11 +659,13 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :mode_set with 0
       emit :tick with 1100
       emit :http_response with -1
       assert $pending_release == 1
       emit :mode_set with 1
+      emit :session_start with 0
       assert $pending_release == 0
       assert $rel == 0
       emit :tick with 1200
@@ -649,6 +684,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 200
       emit :orgasm_denial with 400
@@ -678,6 +714,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 400
       assert $game == 2
 
@@ -714,6 +751,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 400
 
       config do
@@ -755,12 +793,14 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :orgasm_denial with 400
       assert $game == 2
       # The goal's own request_motor_control reports mode 2: no effect.
       emit :mode_set with 2
       assert $game == 2
       emit :mode_set with 1
+      emit :session_start with 0
       assert $game == 0
       assert $pending_release == 1
       expect notify called with "Game over: unlocking"
@@ -777,6 +817,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 400
       expect notify called with "Lock refused"
@@ -794,6 +835,7 @@ deftest for OpensmarttimerLock do
       mock http_json_string = (string path) -> "emergency_input_active"
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 409
       expect notify called with "Lock refused (emergency)"
@@ -837,6 +879,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       expect http_set_header called with "X-OST-Client", "EOM opensmarttimer-lock"
     end
@@ -849,6 +892,7 @@ deftest for OpensmarttimerLock do
       mock http_request = (string method, string url, string body) -> -3
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :tick with 1500
       emit :tick with 1999
@@ -870,6 +914,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       expect http_request called with "POST", "http://t.local/api/v1/timer/start", "{\"duration_ms\":1800000}"
       # An edge while the start is on its way fills the 10 min cap.
@@ -905,6 +950,7 @@ deftest for OpensmarttimerLock do
       assert $pending_delta_ms == 600000
       emit :tick with 1100
       emit :mode_set with 1
+      emit :session_start with 0
       assert $pending_delta_ms == 0
       mock http_busy = () -> 0
       emit :tick with 1200
@@ -957,6 +1003,7 @@ deftest for OpensmarttimerLock do
       end
 
       emit :mode_set with 1
+      emit :session_start with 0
       emit :tick with 1100
       emit :http_response with 200
       emit :mode_set with 0

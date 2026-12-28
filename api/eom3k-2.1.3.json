@@ -1075,6 +1075,19 @@
       ]
     },
     {
+      "name": "session_start",
+      "module": "system",
+      "permission": null,
+      "description": "Fires when a person starts automatic mode: with the device's AUTO button (0), or from the web page, an app or a phone (1). It comes after mode_set 1. Not when a plugin starts it (start_automatic_control), which sends mode_set 1 only, nor when it was on already. BLE drivers get it too. Since 2.1.3 (rc.4).",
+      "payload": [
+        {
+          "name": "client",
+          "type": "int",
+          "description": "0 the device's button, 1 the web page, an app or a phone"
+        }
+      ]
+    },
+    {
       "name": "round_start",
       "module": "motor",
       "permission": null,

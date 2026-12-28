@@ -40,8 +40,8 @@ These do not use Bluetooth.
 
 | Plugin | What it controls | Firmware | From | Download |
 |---|---|---|---|---|
-| [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.0-rc.4+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
-| [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.0-rc.4+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
+| [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.3+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
+| [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.3+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
 | [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 1000 BPM; many valves will not follow the fast ones) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve; in manual mode the speed sets the rhythm. Unofficial, not connected with SeriousKit. **Little tested**: automatic mode on one machine, manual mode not yet. Read its README first | 2.1.3+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
 
 ### Features (`features/`)

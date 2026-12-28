@@ -1,6 +1,6 @@
 # MagBound Lock
 
-Wi-Fi HTTP feature plugin connecting an Edge-o-Matic 3000 (`2.1.0-rc.4+`) to a MagBound smart
+Wi-Fi HTTP feature plugin connecting an Edge-o-Matic 3000 (community firmware `2.1.3+`) to a MagBound smart
 lock timer on its **stock firmware**, through the plain-text routes the vendor documents
 (`/getTimer`, `/setMagnetLock`, `/getLockMode`).
 
@@ -123,10 +123,12 @@ total, and sets it. So:
 
 ## Changes in 0.3.2
 
-- **A game, and the lock with it, starts only when automatic mode comes after manual mode:** you press AUTO on
-  the device, the web page or a phone. Up to 0.3.1 another plugin that starts automatic mode again after a rest
-  of its own (Dynamic Round Limits) counted as AUTO: the next game began, and the lock closed again, for as
-  long as the session ran.
+- **Needs firmware 2.1.3 (from 2.1.3-rc.4 on).** On older firmware the game does not start and the lock is not
+  touched: stay on 0.3.1 there, and do not run it together with Dynamic Round Limits.
+- **The game, and the lock with it, starts only when a person starts automatic mode:** AUTO on the device, the
+  web page or a phone. Up to 0.3.1 another plugin that starts automatic mode again after a rest of its own
+  (Dynamic Round Limits) counted as AUTO: the next game began, and the lock closed again, for as long as the
+  session ran.
 - Turned on in the middle of a session, it waits for the next one.
 
 ## Changes in 0.3.0 (from smart-lock 0.2.0)
