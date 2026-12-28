@@ -16,29 +16,39 @@ you finish, and then it keeps going for a set time.
 
   Leave both lock settings off until you know how a session goes.
 - **It needs orgasm detection.** The third phase starts when the device detects an orgasm, so turn on
-  Detection Armed in the Orgasm Detection settings. If none is detected, the motor stays at
-  Motor Max Speed until Max Finish Time is over, and then stops.
+  Detection Armed in the Orgasm Detection settings. If it is off, the plugin says so when a session
+  starts. If no orgasm is detected, the motor stays at Motor Max Speed until Max Finish Time is over,
+  and then stops.
+- **Switching to manual ends the session, but the motor runs on** at the speed it has, without a limit,
+  as always on this device. To stop it, press STOP.
+- **New in 0.4.0 and tried on a computer only, not yet on a real device:** the hidden extra time, the
+  ramp up and the wave.
 
 ## A session
 
-1. **Edging.** Turn the plugin on in its settings and start automatic mode. The device edges as
-   usual for Auto-Edging Duration. The plugin does nothing yet.
-2. **Finish.** The knob light turns green, "orgasm permitted" shows, and the motor goes to
-   Motor Max Speed until an orgasm is detected, for Max Finish Time at most. When that is over the motor
-   stops, the controls are unlocked and "time's up, motor stopped" shows.
+1. **Edging.** Turn the plugin on in its settings and start automatic mode. The device edges as usual
+   for Auto-Edging Duration. With Random Extra Time above 0, a hidden time between 0 and that is
+   added, drawn anew for each session, so you do not know when the next phase comes. The plugin does
+   nothing yet.
+2. **Finish.** The knob light turns green, "orgasm permitted" shows, and the motor goes up to Motor
+   Max Speed, from the speed it has at that moment, within the Ramp-Up time. It stays there until an
+   orgasm is detected, for Max Finish Time at most. When that is over the motor stops, the controls
+   are unlocked and "time's up, motor stopped" shows. The Ramp-Up is part of Max Finish Time.
 3. **After the orgasm.** The knob light turns red and the motor stays at Motor Max Speed for
-   Post-Orgasm Duration. Then it slows to 0, the controls are unlocked, and the device is in manual mode.
+   Post-Orgasm Duration, or, with Wave Low below 100, swings between Wave Low and Motor Max Speed. (An
+   orgasm during the Ramp-Up does not cut it short: the speed goes on rising.) Then it slows to 0, the
+   controls are unlocked, and the device is in manual mode.
 
 You can end it at any time with STOP (unless the controls are locked, see above), by switching to
-manual, or by turning the plugin off. Each ends the session and unlocks what the plugin locked.
-Starting automatic mode in the second or third phase ends the session and starts a new one, from
-the edging phase.
+manual (the motor then runs on, see above), or by turning the plugin off. Each ends the session and
+unlocks what the plugin locked. Starting automatic mode in the second or third phase ends the session
+and starts a new one, from the edging phase.
 
-**Motor Max Speed** is the device's own setting (Edging Settings). If you change it during a session, on
-the web page for example, the motor follows within half a second, up or down; while it slows down at
-the end, only down. If the plugin cannot read the setting when edging is over, there is no finish
-phase: it says so, and the device goes on edging as usual. If a later reading fails, it keeps the
-last speed.
+**Motor Max Speed** is the device's own setting (Edging Settings). If you change it during a session,
+on the web page for example, the motor follows within half a second, up or down; while it slows down
+at the end, only down. The plugin never sets a higher speed, and it changes no setting of the device.
+If the plugin cannot read the setting when edging is over, there is no finish phase: it says so, and
+the device goes on edging as usual. If a later reading fails, it keeps the last speed.
 
 ## Settings (`Menu → Plugin Settings → Post-Orgasm Torture`)
 
@@ -51,16 +61,32 @@ last speed.
 | **Ramp-Down Step per Tick** (`ramp_down_step`) | `1–255` (`5`) | How fast it slows down at the end: `5` takes about two seconds from 255, `255` stops at once |
 | **Lock Controls During Permit-Orgasm** (`lock_during_permit`) | `ON`/`OFF` (`OFF`) | Locks the controls from the start of phase 2 until the session ends |
 | **Lock Controls During Post-Orgasm** (`lock_during_post_orgasm`) | `ON`/`OFF` (`OFF`) | Locks the controls from the orgasm until the session ends |
+| **Random Extra Time (min)** (`random_extra_minutes`) | `0–180` (`0`) | A hidden time from 0 to this is added to Auto-Edging Duration. `0`: none |
+| **Ramp-Up (sec)** (`ramp_up_seconds`) | `0–60` (`3`) | How long the motor takes to reach Motor Max Speed when you may finish. `0`: at once |
+| **Wave Low (%)** (`wave_low_pct`) | `10–100` (`100`) | After the orgasm the speed swings between this share of Motor Max Speed and all of it. `100`: steady |
+| **Wave Period (sec)** (`wave_period_seconds`) | `1–30` (`2`) | How long one swing down and up again takes |
+
+A low Wave Low can be too little for your motor to turn at all; it then stands still for part of each swing.
+With Random Extra Time 0, Ramp-Up 0 and Wave Low 100 the motor runs as with version 0.3.0.
 
 ## Firmware
 
-It needs firmware 2.1.
+It needs firmware 2.1.3 (0.3.0 needed 2.1). A ramp or a wave sets a new speed many times a second, and
+before 2.1.3 one that came at the very moment of a STOP could have started the motor again.
 
 To read Motor Max Speed it asks for the permission `syscfg:read`. That covers all the device's
-settings, the Wi-Fi password included; there is no narrower one. The plugin reads only
-`motor_max_speed`, and it has no network access.
+settings except the Wi-Fi password; there is no narrower one. The plugin reads only
+`motor_max_speed` and `od_detection_armed`, and it has no network access.
 
 ## Changes
+
+### 0.4.0
+
+- New settings: Random Extra Time, Ramp-Up, Wave Low and Wave Period. Only Ramp-Up is on without your
+  doing: the motor now takes 3 seconds to reach Motor Max Speed instead of going there at once.
+- It says at the start when Detection Armed is off.
+- A saved setting outside its range is held to the range.
+- It needs firmware 2.1.3.
 
 ### 0.3.0
 
