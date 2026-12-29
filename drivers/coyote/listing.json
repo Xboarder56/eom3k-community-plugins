@@ -1,4 +1,4 @@
 {
   "list": true,
-  "warning": "This is e-stim, now with real shocks (off until you choose them). New: Mode is gone. Channel A follows the motor and B is off until you set A Job and B Job, also if you used Mode 2 or 3. Only below the waist, not with a pacemaker or heart trouble. Start low. 0.2.0 is untested on a real unit. Read its README first."
+  "warning": "E-stim, now with shocks (off until chosen). Mode is gone: A follows the motor and B is off until you set A Job and B Job, also after Mode 2 or 3. Only below the waist, not with a pacemaker or heart trouble. Start low. Not yet tried on a real unit. Read its README first."
 }
