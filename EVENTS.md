@@ -75,12 +75,12 @@ every event and says who gets it. The details, and the functions a plugin can ca
 | What | Stock | Community |
 |---|---|---|
 | The argument of `orgasm_denial`, `orgasm_permit` and `orgasm_start` | always 0 | the arousal, from 2.1.0 |
-| STOP when the speed is 0 already | no `speed_change` | `speed_change` 0 again, from 2.1.3: a toy that missed one stops |
+| `speed_change` 0 again when the speed is 0 already, so that a toy that missed one stops | with the device's STOP button | with every stop, from 2.1.3 |
 | A toy's driver after `connect` | waits for the next change of speed | gets the present speed once, from 2.1.3 |
-| [Two commands to a toy](#two-commands-to-a-toy) in one handler | only the last one goes out | both go out, from 2.1.3 |
+| [Two commands to a toy](#two-commands-to-a-toy) in one handler | the second mostly takes the place of the first | both go out, from 2.1.3 |
 | [`delay`](#waiting) | as long as you say | 100 ms at most, from 2.1.3 |
 | Who can set the motor's speed in plugin mode | every plugin (stock has this mode from 2.1.0-rc.1) | only the one that took the motor, from 2.1.3 |
-| The speed set by hand in manual mode | no `speed_change` | `speed_change`, from 2.1.0 |
+| A speed or a stop from an app (WebSocket `setMotor`) | no `speed_change`: a toy keeps its speed | `speed_change`, from 2.1.0 |
 
 ## The knob
 
