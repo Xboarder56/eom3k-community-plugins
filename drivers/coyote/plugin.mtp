@@ -29,9 +29,9 @@
 #   until the unit has confirmed a frame.
 #
 # Runtime notes: a call of a function here copies every variable there is, so a frame makes few calls, and
-# the settings are read twice a second. Arrays are used by channel, 0 = A and 1 = B. In a `def`, a global is set only from a
-# literal or a local. Times are differences of two clock readings (the clock turns negative after 24.8
-# days). Saved settings can have any value, so each is held to its range here too.
+# the settings are read twice a second. Arrays are used by channel, 0 = A and 1 = B. In a `def`, a global
+# is set only from a literal or a local. Times are differences of two clock readings (the clock turns
+# negative after 24.8 days). Saved settings can have any value, so each is held to its range here too.
 #
 # Author: Xboarder56
 # License: MIT
@@ -89,8 +89,8 @@ defplugin CoyoteDriver do
     # Hit Gap (x0.1 s)
     int shock_gap = 5, min: 1, max: 20
 
-    # Feel 1=Smooth 2=Rough 3=Knock
-    int shock_feel = 1, min: 1, max: 3
+    # Feel 1=Smooth 2=Rough 3=Knock 4=Snap
+    int shock_feel = 1, min: 1, max: 4
 
     # Shock Start %
     int shock_start = 50, min: 10, max: 100
@@ -106,6 +106,9 @@ defplugin CoyoteDriver do
 
     # Quiet Time s
     int quiet_seconds = 10, min: 5, max: 120
+
+    # Test Shock (each change: 1)
+    int test_shock = 0, min: 0, max: 100
   end
 
   globals do
@@ -132,6 +135,8 @@ defplugin CoyoteDriver do
     # Frames until the settings are read again; the time between a shock's pulses
     int read_in = 0
     int feel = 10
+    # Test Shock when last read on this connection, -1 before the first time (connect sets it)
+    int test_was = 0
 
     # What plays: 0 no shock, 1 hits, 2 after an orgasm. Frames played and in all, the place in the
     # present hit and gap, their lengths, the strength in percent, the time of the last frame.
@@ -157,7 +162,8 @@ defplugin CoyoteDriver do
     int open = 0
     int trusted = 0
     # Per channel: the plan without the wheel, now and before the change under way; the strength
-    # wanted, now and before; the unit's; the wheel's share; the job; the pattern and the place in it
+    # wanted, now and before; the unit's; the wheel's share; the job; the pattern and
+    # the place in it
     int plan[2]
     int plan_was[2]
     int want[2]
@@ -169,11 +175,9 @@ defplugin CoyoteDriver do
     int at[2]
     # Motor Max and Shock Max of A, then of B
     int maxima[4]
-    # The six patterns one after the other, one value for 100 ms: where each begins, and its length
-    int pat_from[6]
-    int pat_len[6]
-    int amp_tbl[100]
-    int freq_tbl[100]
+    # The pattern of A and of B (see read_settings)
+    string wave_a = ""
+    string wave_b = ""
     int bf[7]
     int pkt[20]
   end
@@ -184,15 +188,9 @@ defplugin CoyoteDriver do
     return value
   end
 
-  # Breathing, Tide, Pulsating, Heartbeat, Rhythmic, Tease (from the Magical Wardrobe .pulse presets)
-  def load_patterns() do
-    hex_to_bytes("000c222a3a54", $pat_from)
-    hex_to_bytes("0c1608101a10", $pat_len)
-    hex_to_bytes("0014283c5064646400000000 001121324353645c544c44001121324353645c544c44 6400644321000000 646400000000004b535c640000000000 0014283c50640019324b64002143640032640064006400640064 0019324b646464000000006400640064", $amp_tbl)
-    hex_to_bytes("0a0a0a0a0a0a0a0a0a0a0a0a 0a0c0d0f101213151618191b1c1e1f2122242527282a 0a0a0a0a0a0a0a0a 6e6e0a0a0a0a0a0a0a0a0a0a0a0a0a0a 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a 0a0c0e10121416181a1c0a0a0a0a0a0a", $freq_tbl)
-  end
-
-  # The settings a frame needs. A new maximum forgets the wheel. Returns 1 if BF has to change.
+  # The settings a frame needs. The six patterns are the unit's own presets: one character for each
+  # 100 ms, see send_frame. (Text, because an array takes 4 bytes for each value.) A new maximum forgets the
+  # wheel. Returns 1 if BF has to change.
   def read_settings() do
     int ch
     int i
@@ -201,6 +199,7 @@ defplugin CoyoteDriver do
     int shock_max
     int top
     int changed
+    string wave
 
     changed = 0
     ch = 0
@@ -223,6 +222,33 @@ defplugin CoyoteDriver do
         i = 0
       end
       $pat[ch] = i
+      # Breathing
+      wave = "01469<<<0000"
+      if i == 1 do
+        # Tide
+        wave = "0=?ABDEFHJKMOQRSTUVWXY0"
+      end
+      if i == 2 do
+        # Pulsating
+        wave = "<0<73000"
+      end
+      if i == 3 do
+        # Heartbeat
+        wave = "ZZZZZZ000008:;<00000000008:;<000000"
+      end
+      if i == 4 do
+        # Rhythmic
+        wave = "01469<0258<037<05<0<0<0<0<0"
+      end
+      if i == 5 do
+        # Tease
+        wave = "0>@CEGILNP0>@CEGILNP0>@CEGILNP0>@CEGILNP0<0<0<0<0<0<0<0<0<0<0<0"
+      end
+      if ch == 0 do
+        $wave_a = wave
+      else
+        $wave_b = wave
+      end
       if does < 0 or does > 3 do
         does = 0
       end
@@ -262,13 +288,16 @@ defplugin CoyoteDriver do
       ch = ch + 1
     end
 
-    # The feel of a shock is the time between its pulses, in ms.
+    # The feel of a shock is the time between its pulses, in ms. 0 is Snap.
     i = 10
     if config.shock_feel == 2 do
       i = 30
     end
     if config.shock_feel == 3 do
       i = 100
+    end
+    if config.shock_feel == 4 do
+      i = 0
     end
     $feel = i
     $read_in = 5
@@ -322,13 +351,13 @@ defplugin CoyoteDriver do
     $edges = 0
     $silent = 0
     $came = 0
+    $test_was = -1
     $seq = 0
     $session = 0
     $fresh = 1
     $mode = 0
     $share[0] = 1000
     $share[1] = 1000
-    load_patterns()
     hex_to_bytes("bf000080808080", $bf)
 
     # In the middle of a session, perhaps after a lost link: as if a shock had just ended. The edges
@@ -438,6 +467,12 @@ defplugin CoyoteDriver do
 
   # STOP and manual mode: the next tick sends strength 0, unless the motor is still on.
   def stop_shock() do
+    int unread
+
+    # A Test Shock changed just before, and not read yet, must not come after it: the next reading only
+    # notes the value. (By way of a local: -1 is a calculation.)
+    unread = -1
+    $test_was = unread
     return 0 if $kind == 0
     end_shock()
     $zeros = 20
@@ -455,6 +490,10 @@ defplugin CoyoteDriver do
   on :speed_change with new_speed do
     if new_speed > 0 and $speed == 0 do
       $run_ms = millis()
+      # Manual mode, and the motor starts from 0: the knob works as always, also after Silent After.
+      if $mode == 0 do
+        $silent = 0
+      end
     end
     if new_speed == 0 and $speed > 0 do
       $off_ms = millis()
@@ -529,6 +568,35 @@ defplugin CoyoteDriver do
     $kind = what
   end
 
+  # A shock of so many percent of the maximum, with the hits as they are set.
+  def start_hits(int percent) do
+    int length
+    int gap
+
+    $pct = percent
+    length = clamp(config.shock_length, 1, 5)
+    $hit_len = length
+    gap = clamp(config.shock_gap, 1, 20)
+    length = length + gap
+    $cycle = length
+    length = clamp(config.shock_hits, 1, 5) * length - gap
+    start_shock(1, length)
+  end
+
+  # Test Shock has another value than when it was last read, which was on this connection: one shock at
+  # the maximum, with the motor off and nothing playing. It is no edge and needs no session.
+  def test_shock() do
+    int was
+    int value
+
+    was = $test_was
+    value = config.test_shock
+    $test_was = value
+    return 0 if was < 0 or was == value or $speed > 0 or $kind > 0
+    return 0 if can_shock() == 0
+    start_hits(100)
+  end
+
   # How long the motor has run without a break. At a denial it may have stopped just now.
   def motor_run() do
     int now
@@ -542,7 +610,6 @@ defplugin CoyoteDriver do
   on :orgasm_denial do
     int count
     int most
-    int gap
 
     return 0 if $ready == 0 or $session == 0 or $silent == 1 or $kind > 0
     if $wait == 1 do
@@ -559,12 +626,7 @@ defplugin CoyoteDriver do
 
     return 0 if can_shock() == 0
     count = clamp(config.shock_start, 10, 100) + clamp(config.shock_step, 0, 50) * (count - 1)
-    $pct = clamp(count, 0, 100)
-    $hit_len = clamp(config.shock_length, 1, 5)
-    gap = clamp(config.shock_gap, 1, 20)
-    $cycle = $hit_len + gap
-    count = clamp(config.shock_hits, 1, 5) * $cycle - gap
-    start_shock(1, count)
+    start_hits(clamp(count, 0, 100))
   end
 
   on :orgasm_start do
@@ -616,6 +678,7 @@ defplugin CoyoteDriver do
     int settled
     int changed
     int period
+    string wave
 
     # The strength of each channel: the plan, and the wheel's share of it.
     ch = 0
@@ -678,6 +741,9 @@ defplugin CoyoteDriver do
 
     if $want[0] == 0 and $want[1] == 0 and $kind == 0 do
       # Nothing plays: 0 at least twice, and until the unit has confirmed it, 2 seconds at the most.
+      # The next start begins its pattern at the beginning.
+      $at[0] = 0
+      $at[1] = 0
       return 0 if $zeros == 0
       n = $zeros - 1
       if n <= 18 and settled == 1 do
@@ -717,14 +783,17 @@ defplugin CoyoteDriver do
     # The pulses: the time between them (ms) and their height (0-100), four times 25 ms of each.
     ch = 0
     while ch < 2 do
-      part = $pat[ch]
-      n = $pat_len[part]
+      wave = $wave_a
+      if ch == 1 do
+        wave = $wave_b
+      end
+      n = strlen(wave)
       i = $at[ch]
-      if ch == 1 and part == $pat[0] do
+      if ch == 1 and $pat[1] == $pat[0] do
         # The same pattern for both: together, or half of it apart.
         i = $at[0]
         if config.alternate_channels do
-          i = i + n / 2
+          i = i + round(n / 2)
         end
       end
       if i >= n do
@@ -743,17 +812,33 @@ defplugin CoyoteDriver do
           value = 100
           period = $feel
         else
-          i = i + $pat_from[part]
-          period = $freq_tbl[i]
-          value = $amp_tbl[i]
+          # A character of the pattern, "0" and up, is a place in these two texts: the period is the code
+          # there less 38 (z: 112 ms), the height less 33 (~: 100).
+          i = charat(wave, i) - 48
+          period = charat("0000000000000223456789;;<=>?@ABBDDEGHJKMNPz", i) - 38
+          if period > 50 do
+            period = 112
+          end
+          value = charat("!5:BIS]dlqt}~2:BSSdlt~}~u~me!!!2!BSdt~}ume~", i) - 33
+          if value > 92 do
+            value = 100
+          end
         end
       end
+      part = value * 257
+      if period == 0 do
+        # Snap: the first 25 ms only.
+        period = 10
+        value = 100
+        part = 0
+      else
+        value = part
+      end
       period = period * 257
-      value = value * 257
       bytes_append_int($pkt, period, 2)
       bytes_append_int($pkt, period, 2)
       bytes_append_int($pkt, value, 2)
-      bytes_append_int($pkt, value, 2)
+      bytes_append_int($pkt, part, 2)
       ch = ch + 1
     end
     if $want[0] > 0 or $want[1] > 0 do
@@ -805,6 +890,9 @@ defplugin CoyoteDriver do
     if $read_in <= 0 do
       if read_settings() == 1 do
         again = 1
+      end
+      if config.test_shock != $test_was do
+        test_shock()
       end
     end
     if again == 1 do
