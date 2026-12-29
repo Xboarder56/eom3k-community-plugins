@@ -109,6 +109,10 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 
 ## Writing a plugin
 
+**[EVENTS.md](EVENTS.md) lists every event a plugin can use,** with examples: the knob, the motor, edges, a session's
+start. The functions are in the firmware's
+[plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md).
+
 Before you change a plugin, read [AGENTS.md](AGENTS.md): the rules that are easy to break, and what a push publishes.
 
 - Start from a plugin of the same kind: [coyote](drivers/coyote) for a Bluetooth driver, or

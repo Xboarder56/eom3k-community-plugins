@@ -11,6 +11,7 @@ and it runs inside the device.
 |---|---|
 | `drivers/<name>/`, `features/<name>/` | A plugin that controls hardware (a Bluetooth toy's is `@type "ble_driver"`); one that changes how the device behaves |
 | `plugin.mtp`, `listing.json`, `tests/*.test.mtp`, `README.md` | In a plugin's folder: the source, what the list says of it, its tests, notes for users |
+| `EVENTS.md` | Every event a plugin can use, who gets it, and examples |
 | `api/eom3k-*.json` | The plugin functions of each firmware version: copies of the firmware build's `plugin-api.json` |
 | `tools/compact_plugins.py`, `tools/plugin_index.py` | Make the install files and the plugin list |
 | `tools/plugin_memory/` | Measures what a plugin takes of the device's memory, with the firmware's own loader |
@@ -75,7 +76,8 @@ it only when the owner asks.
   `memory` CI measures for the list. A plugin that grows may no longer load next to the others.
 - **Two things follow the firmware.** `tools/plugin_memory/build.sh` names the firmware's runtime
   commit and `MTA_` switches: change them with it, or the figures are not the device's. A firmware
-  release with new plugin functions needs its manifest in `api/`.
+  release with new plugin functions or events needs its manifest in `api/`, and new events a line in
+  `EVENTS.md`.
 - **Maus-Tec's own plugins stay as they are, apart from fixes** (the README promises it). For
   another maker's device, say that the plugin is unofficial, and do not copy the maker's code.
 - **Do not commit** addresses of real devices (network or Bluetooth), Wi-Fi names, passwords,
