@@ -17,7 +17,8 @@ Each channel has a job: follow the motor with a pattern, give shocks when an org
 ## Coming from 0.1.2
 
 The setting **Mode** is gone. After the update channel A follows the motor and channel B is off, whatever
-Mode was. Your maxima, the pattern and Alternate A/B stay.
+Mode was. Your maxima, the pattern and Alternate A/B stay. Heartbeat is slower and
+Tease longer than before: all patterns are now as in the unit's own presets.
 
 | You had | Set now |
 | --- | --- |
@@ -41,15 +42,23 @@ A user of Mode 2 should do this before the next session, because channel A now f
 | **Shock Hits** | 1-5 (`1`) | Hits in one shock |
 | **Hit Length** | 1-5 (`3`) | In tenths of a second |
 | **Hit Gap** | 1-20 (`5`) | In tenths of a second |
-| **Feel** | 1-3 (`1`) | `1` smooth, `2` rough, `3` single knocks. With `3` a hit of 0.1 s has one knock at most |
+| **Feel** | 1-4 (`1`) | `1` smooth, `2` rough, `3` single knocks (at most one in a hit of 0.1 s), `4` snap: a very short crack every 0.1 s, with Hit Length `1` just one |
 | **Shock Start %** | 10-100 (`50`) | The first shock of a session, in percent of Shock Max |
 | **Shock Step %** | 0-50 (`10`) | Added with every edge, up to 100 %. `0`: always the same |
 | **Silent After Edges** | 0-100 (`0`) | After so many edges the Coyote is silent until the next session. The last edge's shock still comes. `0`: never |
 | **Orgasm Shock s** | 0-60 (`0`) | After an orgasm the shock channels play their pattern at Shock Max for so long, once a session. `0`: off |
 | **Quiet Time s** | 5-120 (`10`) | See below |
+| **Test Shock** | 0-100 (`0`) | **Every change of this number gives one shock at Shock Max.** The number itself means nothing. See below |
 
 A changed setting works after half a second at most. A shock that is playing keeps its hits and its strength
 in percent.
+
+## Finding the right feeling
+
+Turn the motor off and change **Test Shock** to any other number: one shock follows within about half a second, with the
+hits and the feel as they are set, at the full Shock Max (Shock Start and Shock Step do not count). It works in manual
+mode and needs no session. Nothing happens while the motor runs or a shock plays. It is not an edge, and Quiet
+Time follows it as after any shock. STOP ends it. Connecting the Coyote or starting the device never gives one.
 
 ## Why not every denial gives a shock
 
@@ -69,12 +78,15 @@ few seconds keeps Quiet Time from ever being reached.
 A session begins when you start automatic mode, and ends with STOP or manual mode. Shocks only come in a
 session. The rest of another plugin, such as Dynamic Round Limits, does not end it: the count and the strength go on.
 
+Manual mode follows the knob. It has no denials and so no shocks, but Test Shock works there.
+
 **Silent After Edges** quiets the Coyote only. The motor and the session go on; to end those after a number
-of edges use [Edge Goal](../../features/edge-goal).
+of edges use [Edge Goal](../../features/edge-goal). In manual mode the Coyote plays again once the motor has been
+at 0 and is turned up.
 
 If the Coyote connects in the middle of a session (also after a lost link), it follows the motor, the first
 shock needs Quiet Time, and the strength begins at Shock Start again. With Silent After Edges set it stays
-silent until the next session, because the edges so far are not known.
+silent as if they had been reached, because the edges so far are not known.
 
 ## The unit's own wheel
 

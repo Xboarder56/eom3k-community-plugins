@@ -311,6 +311,107 @@ deftest for CoyoteDriver do
     end
   end
 
+  describe "Test Shock" do
+    setup do
+      config do
+        int channel_a_job = 2
+        int channel_a_shock = 60
+        int shock_length = 1
+        int shock_start = 10
+        int orgasm_seconds = 5
+        int test_shock = 7
+      end
+      emit :connect
+      emit :ble_read with 1
+      emit :tick with 100100
+      mock millis = () -> 200000
+    end
+
+    test "not at connect, whatever its value; a change gives one shock at the maximum, no edge, and Quiet Time after it" do
+      $read_in = 0
+      emit :tick with 200100
+      assert $kind == 0
+      assert $test_was == 7
+      $test_was = 6
+      $read_in = 0
+      emit :tick with 200200
+      assert result == 60
+      assert $edges == 0
+      emit :tick with 200300
+      assert $kind == 0
+      assert $wait == 1
+      $read_in = 0
+      emit :tick with 200400
+      assert $kind == 0
+      emit :orgasm_denial with 300
+      emit :orgasm_start with 300
+      assert $kind == 0
+    end
+
+    test "not with the motor on, and not later either" do
+      $test_was = 6
+      $read_in = 0
+      emit :speed_change with 1
+      emit :tick with 200100
+      assert $kind == 0
+      emit :speed_change with 0
+      $read_in = 0
+      emit :tick with 200200
+      assert $kind == 0
+    end
+
+    test "a change just before a STOP does not come after it" do
+      $test_was = 6
+      emit :mode_set with 0
+      $read_in = 0
+      emit :tick with 200100
+      assert $kind == 0
+      assert $test_was == 7
+    end
+  end
+
+  describe "Silent After and manual mode" do
+    setup do
+      config do
+        int channel_a_job = 1
+        int channel_a_limit = 50
+        int silent_after = 1
+      end
+      emit :connect
+      emit :ble_read with 1
+      emit :tick with 100100
+      mock millis = () -> 200000
+      emit :mode_set with 1
+      emit :session_start with 0
+      emit :speed_change with 255
+      emit :orgasm_denial with 300
+      assert $silent == 1
+    end
+
+    test "manual mode alone does not bring the pattern back" do
+      emit :mode_set with 0
+      emit :speed_change with 200
+      emit :tick with 200100
+      assert $silent == 1
+      assert result == 0
+    end
+
+    test "the motor started from 0 in manual mode does" do
+      emit :mode_set with 0
+      emit :speed_change with 0
+      emit :speed_change with 255
+      emit :tick with 200100
+      assert $silent == 0
+      assert result == 50
+    end
+
+    test "a new round of the session does not" do
+      emit :speed_change with 0
+      emit :speed_change with 255
+      assert $silent == 1
+    end
+  end
+
   describe "the wheel" do
     setup do
       config do
