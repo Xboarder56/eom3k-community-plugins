@@ -90,10 +90,10 @@ silent as if they had been reached, because the edges so far are not known.
 
 ## The unit's own wheel
 
-While a channel plays, turn its wheel and the plugin keeps the change, as a share: from 20 down to 10 means
-half, for the pattern and for shocks. Turning up makes the pattern stronger, up to Motor Max, but never a shock
-stronger than its settings say. Connecting again, or changing one of that channel's maxima, forgets the wheel.
-While nothing plays the strength goes back to 0.
+While a channel plays, turn its wheel **down** and the plugin keeps the change, as a share: from 20 down to 10
+means half, for the pattern and for shocks. Turning up is taken back at once. To get the full strength again,
+change one of that channel's maxima or connect again. In the moments when the plugin itself changes the strength a
+turn can be lost: turn once more. While nothing plays the strength goes back to 0.
 
 ## Stopping
 

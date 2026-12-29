@@ -5,7 +5,7 @@ usage: mt-sdk build && python3 drivers/coyote/tests/check_patterns.py
 
 The list was made from the unit's own preset files: pulse period in ms / height, one pair for each
 100 ms. (Pulsating is the same 8 ticks three times there.) In the plugin a pattern is a text, and a
-character of it a place in two more texts: see send_frame in plugin.mtp.
+character of it a place in two more texts: see tick in plugin.mtp.
 """
 import json
 import pathlib
@@ -48,7 +48,7 @@ def texts(node):
 
 def patterns(plugin):
     """The patterns in the order of the setting, each a list of (period, height)."""
-    tables = [t for t in texts(plugin["functions"]["send_frame"]) if len(t) == 43]
+    tables = [t for t in texts(plugin["events"]["tick"]) if len(t) == 43]
     waves = [t for t in texts(plugin["functions"]["read_settings"]) if t[0] in "0<Z" and len(t) >= 8]
     assert len(tables) == 2 and len(waves) == len(PRESETS), "the plugin keeps its patterns in another way now"
     period = [112 if c == "z" else ord(c) - 38 for c in tables[0]]

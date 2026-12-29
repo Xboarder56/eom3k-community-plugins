@@ -22,16 +22,20 @@
 # Strength and the unit's own wheel:
 # - B1 says what strength the unit has: known, 255 while a change is not confirmed. A frame sets the
 #   strength (absolutely) if it is to be 0 or differs from known, and leaves it alone otherwise.
-# - A B1 with sequence 0 is the wheel: the channel's share, in thousandths of what the plugin had
-#   planned. If it came while a change was under way, the higher plan counts. So an error makes it
-#   weaker. Shocks never use a share above 1000.
-# - BF can lower the strength too, which looks like the wheel. So after BF only a turn down counts,
-#   until the unit has confirmed a frame.
+# - A B1 with sequence 0 is the wheel, or the unit holding a new limit. It counts only while no change is
+#   under way, and only downwards: the channel is cut by that share, shocks too, until one of its maxima
+#   changes or the unit connects again. So an error makes it weaker.
 #
-# Runtime notes: a call of a function here copies every variable there is, so a frame makes few calls, and
-# the settings are read twice a second. Arrays are used by channel, 0 = A and 1 = B. In a `def`, a global
-# is set only from a literal or a local. Times are differences of two clock readings (the clock turns
-# negative after 24.8 days). Saved settings can have any value, so each is held to its range here too.
+# Runtime notes, for memory and time on the device:
+# - A variable takes 64 bytes, a small array 100, a new name of a local 54: so few of each, and the same
+#   names again. Arrays are by channel, 0 = A and 1 = B.
+# - A call of a function copies every variable there is: a frame makes none, except twice a second, when
+#   it reads the settings.
+# - Every connection has its own variables, new with the values below. So connect sets nothing back.
+# - In a `def`, a global is set only from a literal or a local. "or" inside "and" does not work.
+# - Times are differences of two clock readings, exact as long as they are small (the clock turns negative
+#   after 24.8 days). Never store a time that was calculated: it is up to 128 ms off after days.
+# - Saved settings can have any value, so each is held to its range here too.
 #
 # Author: Xboarder56
 # License: MIT
@@ -112,73 +116,53 @@ defplugin CoyoteDriver do
   end
 
   globals do
-    int ready = 0
     int speed = 0
-    # The last frame's time, how late it was, and 1 if the next must not wait for its time
+    # The last frame's time, and how late it was: the next is due so much earlier, with 100 at once
     int last_tx_ms = 0
     int late = 0
-    int due = 0
-    # 1 after BF until a frame has gone out on time
-    int limits_open = 0
     # Frames of strength 0 still to send when nothing plays
     int zeros = 0
+    # Frames until the settings are read again, and Test Shock when last read, plus 1 (0: not read yet)
+    int read_in = 0
+    int test_was = 0
 
-    # The session: 1 while one runs, the mode, 1 since manual mode, 1 if a person started automatic mode
+    # 1 while a session runs; the mode; 1 if a person has started automatic mode
     int session = 0
     int mode = 0
-    int fresh = 1
     int person = 0
     int edges = 0
     int silent = 0
     int came = 0
 
-    # Frames until the settings are read again; the time between a shock's pulses
-    int read_in = 0
-    int feel = 10
-    # Test Shock when last read on this connection, -1 before the first time (connect sets it)
-    int test_was = 0
-
-    # What plays: 0 no shock, 1 hits, 2 after an orgasm. Frames played and in all, the place in the
-    # present hit and gap, their lengths, the strength in percent, the time of the last frame.
+    # What plays: 0 no shock, 1 hits, 2 after an orgasm. The frames left, a hit's, a hit's with its gap,
+    # the strength in percent.
     int kind = 0
-    int frame = 0
-    int frames = 0
-    int place = 0
+    int left = 0
     int hit_len = 0
     int cycle = 0
     int pct = 0
-    int play_ms = 0
 
-    # 1 after a shock until a denial counts again, and the shock's end. The motor's run: its start,
-    # and the length and end of the last one.
+    # 1 after a shock until a denial counts again; the shock's end; the start of the motor's run
     int wait = 0
     int end_ms = 0
     int run_ms = 0
-    int ran_ms = 0
-    int off_ms = 0
 
-    # The sequence number of the last change, 1 until the unit confirms it, 1 once it has after BF
+    # The last change's number, and where it stands: 0 confirmed by the unit, 1 not yet, 2 limits written,
+    # 3 limits to write, 4 the unit is not ready yet
     int seq = 0
-    int open = 0
-    int trusted = 0
-    # Per channel: the plan without the wheel, now and before the change under way; the strength
-    # wanted, now and before; the unit's; the wheel's share; the job; the pattern and
-    # the place in it
+    int open = 4
+    # Per channel: the strength without the wheel, the one wanted, the unit's, and what the wheel takes
+    # off, in thousandths
     int plan[2]
-    int plan_was[2]
     int want[2]
-    int want_was[2]
     int known[2]
-    int share[2]
-    int job[2]
-    int pat[2]
-    int at[2]
-    # Motor Max and Shock Max of A, then of B
+    int cut[2]
+    # What the job can use: the motor's maximum and the shock's of A, then of B
     int maxima[4]
-    # The pattern of A and of B (see read_settings)
+    # The patterns of A and B, and the place in them
     string wave_a = ""
     string wave_b = ""
-    int bf[7]
+    int beat = 0
     int pkt[20]
   end
 
@@ -188,269 +172,13 @@ defplugin CoyoteDriver do
     return value
   end
 
-  # The settings a frame needs. The six patterns are the unit's own presets: one character for each
-  # 100 ms, see send_frame. (Text, because an array takes 4 bytes for each value.) A new maximum forgets the
-  # wheel. Returns 1 if BF has to change.
-  def read_settings() do
-    int ch
-    int i
-    int does
-    int motor_max
-    int shock_max
-    int top
-    int changed
-    string wave
-
-    changed = 0
-    ch = 0
-    while ch < 2 do
-      if ch == 0 do
-        does = config.channel_a_job
-        motor_max = config.channel_a_limit
-        shock_max = config.channel_a_shock
-        i = config.pattern - 1
-      else
-        does = config.channel_b_job
-        motor_max = config.channel_b_limit
-        shock_max = config.channel_b_shock
-        # 0: the same as A.
-        if config.pattern_b > 0 do
-          i = config.pattern_b - 1
-        end
-      end
-      if i < 0 or i > 5 do
-        i = 0
-      end
-      $pat[ch] = i
-      # Breathing
-      wave = "01469<<<0000"
-      if i == 1 do
-        # Tide
-        wave = "0=?ABDEFHJKMOQRSTUVWXY0"
-      end
-      if i == 2 do
-        # Pulsating
-        wave = "<0<73000"
-      end
-      if i == 3 do
-        # Heartbeat
-        wave = "ZZZZZZ000008:;<00000000008:;<000000"
-      end
-      if i == 4 do
-        # Rhythmic
-        wave = "01469<0258<037<05<0<0<0<0<0"
-      end
-      if i == 5 do
-        # Tease
-        wave = "0>@CEGILNP0>@CEGILNP0>@CEGILNP0>@CEGILNP0<0<0<0<0<0<0<0<0<0<0<0"
-      end
-      if ch == 0 do
-        $wave_a = wave
-      else
-        $wave_b = wave
-      end
-      if does < 0 or does > 3 do
-        does = 0
-      end
-      if motor_max < 0 do
-        motor_max = 0
-      end
-      if motor_max > 200 do
-        motor_max = 200
-      end
-      if shock_max < 0 do
-        shock_max = 0
-      end
-      if shock_max > 200 do
-        shock_max = 200
-      end
-
-      $job[ch] = does
-      i = ch * 2
-      if motor_max != $maxima[i] or shock_max != $maxima[i + 1] do
-        $maxima[i] = motor_max
-        $maxima[i + 1] = shock_max
-        $share[ch] = 1000
-      end
-      top = 0
-      if does == 1 or does == 3 do
-        top = motor_max
-      end
-      if does >= 2 and shock_max > top do
-        top = shock_max
-      end
-      i = ch + 1
-      if $bf[i] != top do
-        $bf[i] = top
-        changed = 1
-      end
-      i = $pat[0]
-      ch = ch + 1
-    end
-
-    # The feel of a shock is the time between its pulses, in ms. 0 is Snap.
-    i = 10
-    if config.shock_feel == 2 do
-      i = 30
-    end
-    if config.shock_feel == 3 do
-      i = 100
-    end
-    if config.shock_feel == 4 do
-      i = 0
-    end
-    $feel = i
-    $read_in = 5
-    return changed
-  end
-
-  # The unit may lower its strength itself now, so nothing is known of it until the next frame, which
-  # sets both channels.
-  def send_limits() do
-    int ch
-
-    ch = 0
-    while ch < 2 do
-      $plan[ch] = 0
-      $plan_was[ch] = 0
-      $want[ch] = 0
-      $want_was[ch] = 0
-      $known[ch] = 255
-      ch = ch + 1
-    end
-    $open = 0
-    $trusted = 0
-    $zeros = 20
-    $limits_open = 1
-    ble_write_no_response($bf)
-  end
-
-  # The device can send now.
-  def begin_frames() do
+  # Is Quiet Time over since then?
+  def quiet_since(int value) do
     int now
 
-    return 0 if $ready == 1
-    now = millis()
-    $last_tx_ms = now
-    read_settings()
-    send_limits()
-    $ready = 1
-  end
-
-  on :connect do
-    string now_mode
-
-    $ready = 0
-    $speed = 0
-    $late = 0
-    $due = 0
-    $kind = 0
-    $wait = 0
-    $ran_ms = 0
-    $person = 0
-    $edges = 0
-    $silent = 0
-    $came = 0
-    $test_was = -1
-    $seq = 0
-    $session = 0
-    $fresh = 1
-    $mode = 0
-    $share[0] = 1000
-    $share[1] = 1000
-    hex_to_bytes("bf000080808080", $bf)
-
-    # In the middle of a session, perhaps after a lost link: as if a shock had just ended. The edges
-    # so far are not known, so with a Silent After the unit stays silent until the next session.
-    now_mode = get_output_mode()
-    if strcmp(now_mode, "manual") != 0 do
-      $session = 1
-      $fresh = 0
-      $mode = 1
-      $wait = 1
-      $end_ms = millis()
-      if config.silent_after > 0 do
-        $silent = 1
-      end
-    end
-
-    log("coyote: connected")
-    return 0 if ble_use_characteristic("150A") == 0
-
-    if ble_request_mtu() != 0 do
-      begin_frames()
-    end
-  end
-
-  on :ble_mtu with mtu do
-    if ble_subscribe("150B") != 0 do
-      begin_frames()
-    end
-  end
-
-  on :ble_subscribed with status do
-    if ble_read("1500") != 0 do
-      begin_frames()
-    end
-  end
-
-  on :ble_read with len do
-    if len > 0 do
-      ble_rx_byte(0) |> to_string() |> concat("coyote: battery ", $_, "%") |> log()
-    end
-    begin_frames()
-  end
-
-  # The strength of one channel in a B1 that no frame asked for: turned at the wheel?
-  def wheel(int ch, int value) do
-    int ref
-    int part
-
-    return 0 if value == $want[ch]
-    return 0 if $open == 1 and value == $want_was[ch]
-    return 0 if $trusted == 0 and value > $want[ch]
-    ref = $plan[ch]
-    if $plan_was[ch] > ref do
-      ref = $plan_was[ch]
-    end
-    return 0 if ref == 0
-
-    # The smallest share that gives this strength.
-    part = 1000
-    if value != ref do
-      part = clamp((value - 0.3) * 1000 / ref, 0, 2500)
-    end
-    $share[ch] = part
-  end
-
-  on :ble_notify with len do
-    int order
-    int a
-    int b
-
-    return 0 if len < 4
-    return 0 if ble_rx_byte(0) != 177
-    order = ble_rx_byte(1)
-    a = ble_rx_byte(2)
-    b = ble_rx_byte(3)
-
-    if order == 0 do
-      wheel(0, a)
-      wheel(1, b)
-      # Strength up while nothing plays: back to 0.
-      $zeros = 20
-      return 0 if $open == 1
-      $known[0] = a
-      $known[1] = b
-      return 0
-    end
-
-    # An answer to an older change says nothing about the last one.
-    return 0 if order != $seq
-    $known[0] = a
-    $known[1] = b
-    $open = 0
-    $trusted = 1
+    now = millis() - value
+    return 1 if now >= clamp(config.quiet_seconds, 5, 120) * 1000
+    return 0
   end
 
   # A shock ends, or is ended.
@@ -462,79 +190,141 @@ defplugin CoyoteDriver do
     $wait = 1
     $end_ms = now
     $run_ms = now
-    $ran_ms = 0
   end
 
   # STOP and manual mode: the next tick sends strength 0, unless the motor is still on.
   def stop_shock() do
-    int unread
-
-    # A Test Shock changed just before, and not read yet, must not come after it: the next reading only
-    # notes the value. (By way of a local: -1 is a calculation.)
-    unread = -1
-    $test_was = unread
+    # A Test Shock changed just before, and not read yet, must not come after it.
+    $test_was = 0
     return 0 if $kind == 0
     end_shock()
-    $zeros = 20
-    $due = 1
+    $late = 100
   end
 
-  on :disconnect do
-    $ready = 0
-    $speed = 0
-    $kind = 0
-    $session = 0
-    log("coyote: disconnected")
+  # Hits (1) of so many percent of the maximum, or the seconds after an orgasm (2). Nothing if no channel
+  # has shocks: then no Quiet Time is needed either.
+  def start_shock(int what, int value) do
+    int n
+    int i
+
+    return 0 if $maxima[1] + $maxima[3] == 0
+    n = clamp(value, 0, 100)
+    $pct = n
+    if what == 2 do
+      n = clamp(config.orgasm_seconds, 0, 60) * 10
+    else
+      n = clamp(config.shock_length, 1, 5)
+      $hit_len = n
+      i = clamp(config.shock_gap, 1, 20)
+      n = n + i
+      $cycle = n
+      n = clamp(config.shock_hits, 1, 5) * n - i
+    end
+    $left = n
+    $kind = what
   end
 
-  on :speed_change with new_speed do
-    if new_speed > 0 and $speed == 0 do
+  # A new session: a person has started automatic mode, after manual mode. The two events that say so
+  # come in any order.
+  def begin_session() do
+    return 0 if $mode != 1 or $session == 1 or $person == 0
+    $session = 1
+    $person = 0
+    $edges = 0
+    $silent = 0
+    $came = 0
+    # Its first denial needs no Quiet Time, unless a shock has only just ended.
+    if quiet_since($end_ms) == 1 do
+      $wait = 0
+    end
+  end
+
+  on :connect do
+    # In the middle of a session, perhaps after a lost link: as if a shock had just ended. The edges
+    # so far are not known, so with a Silent After the unit stays silent until the next session.
+    if strcmp(get_output_mode(), "manual") != 0 do
+      $session = 1
+      $mode = 1
+      $wait = 1
+      $end_ms = millis()
+      if config.silent_after > 0 do
+        $silent = 1
+      end
+    end
+
+    return 0 if ble_use_characteristic("150A") == 0
+    if ble_request_mtu() != 0 do
+      $open = 3
+    end
+  end
+
+  on :ble_mtu do
+    if ble_subscribe("150B") != 0 do
+      $open = 3
+    end
+  end
+
+  on :ble_subscribed do
+    if ble_read("1500") != 0 do
+      $open = 3
+    end
+  end
+
+  on :ble_read with n do
+    $open = 3
+    if n > 0 do
+      ble_rx_byte(0) |> to_string() |> concat("coyote: battery ", $_, "%") |> log()
+    end
+  end
+
+  on :ble_notify with n do
+    int ch
+    int value
+
+    return 0 if n < 4
+    return 0 if ble_rx_byte(0) != 177
+    n = ble_rx_byte(1)
+    if n == 0 do
+      # Strength up while nothing plays: back to 0.
+      $zeros = 20
+      return 0 if $open > 0
+    else
+      # An answer to an older change says nothing about the last one.
+      return 0 if n != $seq or $open > 1
+      $open = 0
+    end
+
+    ch = 0
+    while ch < 2 do
+      value = ble_rx_byte(ch + 2)
+      if n == 0 and value < $want[ch] do
+        $cut[ch] = 1000 - value * 1000 / $plan[ch]
+      end
+      $known[ch] = value
+      ch = ch + 1
+    end
+  end
+
+  on :speed_change with value do
+    if value > 0 and $speed == 0 do
       $run_ms = millis()
       # Manual mode, and the motor starts from 0: the knob works as always, also after Silent After.
       if $mode == 0 do
         $silent = 0
       end
     end
-    if new_speed == 0 and $speed > 0 do
-      $off_ms = millis()
-      $ran_ms = $off_ms - $run_ms
-      # The motor's stop goes out at once, unless a shock plays.
-      if $kind == 0 do
-        $due = 1
-      end
+    # The motor's stop goes out at once, unless a shock plays.
+    if value == 0 and $kind == 0 do
+      $late = 100
     end
-    $speed = new_speed
+    $speed = value
     $zeros = 20
   end
 
-  def quiet_ms() do
-    return clamp(config.quiet_seconds, 5, 120) * 1000
-  end
-
-  # A new session: a person has started automatic mode, after manual mode. The two events that say so
-  # come in any order.
-  def begin_session() do
-    int now
-
-    return 0 if $mode != 1 or $fresh == 0 or $person == 0
-    $session = 1
-    $fresh = 0
-    $person = 0
-    $edges = 0
-    $silent = 0
-    $came = 0
-    # Its first denial needs no Quiet Time, unless a shock has only just ended.
-    now = millis()
-    if now - $end_ms >= quiet_ms() do
-      $wait = 0
-    end
-  end
-
-  on :mode_set with new_mode do
-    $mode = new_mode
-    if new_mode == 0 do
+  on :mode_set with value do
+    $mode = value
+    if value == 0 do
       $session = 0
-      $fresh = 1
       stop_shock()
     end
     begin_session()
@@ -549,362 +339,332 @@ defplugin CoyoteDriver do
     stop_shock()
   end
 
-  # Can a shock be felt at all? Else none is played, and no Quiet Time is needed.
-  def can_shock() do
-    return 1 if $job[0] >= 2 and $maxima[1] > 0
-    return 1 if $job[1] >= 2 and $maxima[3] > 0
-    return 0
-  end
-
-  def start_shock(int what, int length) do
-    int now
-
-    now = millis()
-    $play_ms = now
-    $frame = 0
-    $place = 0
-    $frames = length
-    $zeros = 20
-    $kind = what
-  end
-
-  # A shock of so many percent of the maximum, with the hits as they are set.
-  def start_hits(int percent) do
-    int length
-    int gap
-
-    $pct = percent
-    length = clamp(config.shock_length, 1, 5)
-    $hit_len = length
-    gap = clamp(config.shock_gap, 1, 20)
-    length = length + gap
-    $cycle = length
-    length = clamp(config.shock_hits, 1, 5) * length - gap
-    start_shock(1, length)
-  end
-
-  # Test Shock has another value than when it was last read, which was on this connection: one shock at
-  # the maximum, with the motor off and nothing playing. It is no edge and needs no session.
-  def test_shock() do
-    int was
-    int value
-
-    was = $test_was
-    value = config.test_shock
-    $test_was = value
-    return 0 if was < 0 or was == value or $speed > 0 or $kind > 0
-    return 0 if can_shock() == 0
-    start_hits(100)
-  end
-
-  # How long the motor has run without a break. At a denial it may have stopped just now.
-  def motor_run() do
-    int now
-
-    now = millis()
-    return now - $run_ms if $speed > 0
-    return $ran_ms if now - $off_ms < 1000
-    return 0
-  end
-
   on :orgasm_denial do
-    int count
-    int most
+    int n
 
-    return 0 if $ready == 0 or $session == 0 or $silent == 1 or $kind > 0
+    return 0 if $open == 4 or $session == 0 or $silent == 1 or $kind > 0
+    # The motor's stop is told after this event.
     if $wait == 1 do
-      return 0 if motor_run() < quiet_ms()
+      return 0 if $speed == 0
+      return 0 if quiet_since($run_ms) == 0
       $wait = 0
     end
 
-    count = $edges + 1
-    $edges = count
-    most = config.silent_after
-    if most > 0 and count >= most do
+    n = config.silent_after
+    if n > 0 and $edges + 1 >= n do
       $silent = 1
     end
-
-    return 0 if can_shock() == 0
-    count = clamp(config.shock_start, 10, 100) + clamp(config.shock_step, 0, 50) * (count - 1)
-    start_hits(clamp(count, 0, 100))
+    start_shock(1, clamp(config.shock_start, 10, 100) + clamp(config.shock_step, 0, 50) * $edges)
+    $edges = $edges + 1
   end
 
   on :orgasm_start do
-    int seconds
-
-    return 0 if $ready == 0 or $session == 0 or $silent == 1 or $kind > 0 or $came == 1
-    seconds = clamp(config.orgasm_seconds, 0, 60)
-    return 0 if seconds == 0
-    return 0 if can_shock() == 0
+    return 0 if $open == 4 or $session == 0 or $silent == 1 or $kind > 0 or $came == 1
+    return 0 if config.orgasm_seconds <= 0
     if $wait == 1 do
-      return 0 if millis() - $end_ms < quiet_ms()
+      return 0 if quiet_since($end_ms) == 0
     end
-    $came = 1
-    start_shock(2, seconds * 10)
+    start_shock(2, 100)
+    if $kind == 2 do
+      $came = 1
+    end
   end
 
-  # The shock's next frame: 0 it is over, 1 in a hit, 2 between two, 3 after an orgasm.
-  def shock_step() do
-    int n
-    int now_in
-
-    if $frame >= $frames do
-      end_shock()
-      return 0
-    end
-    n = $frame + 1
-    $frame = n
-    return 3 if $kind == 2
-
-    now_in = $place
-    n = now_in + 1
-    if n >= $cycle do
-      n = 0
-    end
-    $place = n
-    return 1 if now_in < $hit_len
-    return 2
-  end
-
-  # The next frame. step: see shock_step. Returns both strengths, A + 256 * B, for the tests.
-  def send_frame(int step) do
+  # The settings a frame needs, and Test Shock.
+  def read_settings() do
     int ch
     int i
     int n
-    int top
     int value
-    int part
-    int bits
-    int settled
-    int changed
-    int period
+    int top
     string wave
 
-    # The strength of each channel: the plan, and the wheel's share of it.
+    $read_in = 5
     ch = 0
-    bits = 0
-    settled = 1
-    changed = 0
     while ch < 2 do
-      part = $share[ch]
+      if ch == 0 do
+        i = config.channel_a_job
+        value = config.channel_a_limit
+        top = config.channel_a_shock
+        n = config.pattern
+      else
+        i = config.channel_b_job
+        value = config.channel_b_limit
+        top = config.channel_b_shock
+        # 0: the same as A.
+        if config.pattern_b > 0 do
+          n = config.pattern_b
+        end
+      end
+      value = clamp(value, 0, 200)
+      top = clamp(top, 0, 200)
+      if i != 1 and i != 3 do
+        value = 0
+      end
+      if i != 2 and i != 3 do
+        top = 0
+      end
+      # A new maximum: the unit's limits change, and the wheel is forgotten.
+      i = ch * 2
+      if value != $maxima[i] or top != $maxima[i + 1] do
+        $maxima[i] = value
+        $maxima[i + 1] = top
+        $cut[ch] = 0
+        $open = 3
+      end
+
+      # The unit's own presets, one character for each 100 ms (see tick). Breathing:
+      wave = "01469<<<0000"
+      if n == 2 do
+        # Tide
+        wave = "0=?ABDEFHJKMOQRSTUVWXY0"
+      end
+      if n == 3 do
+        # Pulsating
+        wave = "<0<73000"
+      end
+      if n == 4 do
+        # Heartbeat
+        wave = "ZZZZZZ000008:;<00000000008:;<000000"
+      end
+      if n == 5 do
+        # Rhythmic
+        wave = "01469<0258<037<05<0<0<0<0<0"
+      end
+      if n == 6 do
+        # Tease
+        wave = "0>@CEGILNP0>@CEGILNP0>@CEGILNP0>@CEGILNP0<0<0<0<0<0<0<0<0<0<0<0"
+      end
+      if ch == 0 do
+        $wave_a = wave
+      end
+      $wave_b = wave
+      ch = ch + 1
+    end
+
+    # Test Shock has another value than when it was last read, which was on this connection: one shock at
+    # the maximum, with the motor off and nothing playing. It is no edge and needs no session.
+    value = config.test_shock + 1
+    i = $test_was
+    $test_was = value
+    if i > 0 and i != value and $speed == 0 and $kind == 0 do
+      start_shock(1, 100)
+    end
+  end
+
+  # A frame every 100 ms. Its result is both strengths, A + 256 * B, for the tests.
+  on :tick with now do
+    int ch
+    int i
+    int n
+    int value
+    int top
+    int step
+    int bits
+    string wave
+
+    return 0 if $open == 4
+    # Below 0: the clock has turned negative since. Then a frame is due.
+    i = now - $last_tx_ms
+    n = i + $late - 100
+    return 0 if i >= 0 and n < 0
+    return 0 if ble_tx_busy() != 0
+
+    # Bluetooth was held up since the limits were written: this frame would take their place in the queue.
+    if $open == 2 and i > 200 do
+      $open = 3
+    end
+    # A shock that could not be sent for a second is over.
+    if $kind > 0 and i > 1000 do
+      end_shock()
+    end
+    # Ten frames a second on average. Not after a long break.
+    if i < 0 or n > 50 do
+      n = 0
+    end
+    $late = n
+    $last_tx_ms = now
+
+    $read_in = $read_in - 1
+    if $read_in <= 0 do
+      read_settings()
+    end
+
+    bytes_clear($pkt)
+    if $open == 3 do
+      # The unit may lower its strength itself now, so nothing is known of it until the next frame, which
+      # sets both channels.
+      $open = 2
+      $zeros = 20
+      bytes_append_int($pkt, 191, 1)
+      ch = 0
+      while ch < 2 do
+        top = $maxima[ch * 2]
+        if $maxima[ch * 2 + 1] > top do
+          top = $maxima[ch * 2 + 1]
+        end
+        bytes_append_int($pkt, top, 1)
+        $want[ch] = 0
+        $known[ch] = 255
+        ch = ch + 1
+      end
+      bytes_append_int($pkt, 32896, 2)
+      bytes_append_int($pkt, 32896, 2)
+      ble_write_no_response($pkt)
+      return 0
+    end
+
+    # The shock's next frame: 0 no shock, 1 in a hit, 2 between two, 3 after an orgasm.
+    step = 0
+    if $kind > 0 do
+      if $left == 0 do
+        end_shock()
+      else
+        $left = $left - 1
+        step = 2
+        if $kind == 2 do
+          step = 3
+        else
+          i = $left
+          while i >= $cycle do
+            i = i - $cycle
+          end
+          if i < $hit_len do
+            step = 1
+          end
+        end
+      end
+    end
+
+    # B0, and its three bytes that are not known yet
+    bytes_append_int($pkt, 176, 4)
+    bits = 0
+    ch = 0
+    while ch < 2 do
+      # The strength
       value = 0
-      if step > 0 and $job[ch] >= 2 do
-        top = $maxima[ch * 2 + 1]
+      top = $maxima[ch * 2 + 1]
+      if step > 0 and top > 0 do
         if step == 1 do
-          value = round(top * $pct / 100)
+          value = top * $pct / 100
         end
         if step == 3 do
           value = top
         end
-        if part > 1000 do
-          part = 1000
-        end
       else
-        top = $maxima[ch * 2]
-        # Not "or" inside "and": the device's engine cannot do that.
-        if $job[ch] == 1 or $job[ch] == 3 do
-          if $silent == 0 do
-            value = round(top * $speed / 255)
-          end
+        top = 0
+        if $silent == 0 do
+          value = $maxima[ch * 2] * $speed / 255
         end
       end
-      # The plan before the change under way: the highest since the unit last confirmed one.
-      n = $plan[ch]
-      if $open == 0 or n > $plan_was[ch] do
-        $plan_was[ch] = n
-      end
+      value = round(value)
       $plan[ch] = value
-
-      value = round(value * part / 1000)
-      if value > top do
-        value = top
-      end
+      value = round(value * (1000 - $cut[ch]) / 1000)
       if value != $want[ch] do
-        n = $want[ch]
-        $want_was[ch] = n
         $want[ch] = value
-        changed = 1
+        # A change needs a new number.
+        if $open == 1 do
+          $open = 0
+        end
       end
 
-      # 3 sets the strength, 0 leaves it alone. A in the bits above B.
+      # 3 sets it, 0 leaves it alone. A in the bits above B.
       bits = bits * 4
-      if value != $known[ch] do
-        settled = 0
+      if value == 0 or value != $known[ch] do
         bits = bits + 3
-      else
-        if value == 0 do
-          bits = bits + 3
+      end
+      if value != $known[ch] do
+        $known[ch] = 255
+      end
+      i = ch + 2
+      $pkt[i] = value
+
+      # The pulses: the time between them (ms) and their height (0-100), four times 25 ms of each.
+      n = 10
+      i = 0
+      top = top * value
+      if value > 0 do
+        if step == 1 and top > 0 do
+          i = 25700
+          if config.shock_feel == 2 do
+            n = 30
+          end
+          if config.shock_feel == 3 do
+            n = 100
+          end
+        else
+          wave = $wave_a
+          i = $beat
+          if ch == 1 do
+            wave = $wave_b
+            # The same pattern for both: together, or half of it apart.
+            if config.alternate_channels and strcmp(wave, $wave_a) == 0 do
+              i = i + round(strlen(wave) / 2)
+            end
+          end
+          # A character of the pattern, "0" and up, is a place in these two texts: the period is the code
+          # there less 38 (z: 112 ms), the height less 33 (~: 100).
+          n = strlen(wave)
+          top = charat(wave, i - round((i + 0.5) / n - 0.5) * n) - 48
+          n = charat("0000000000000223456789;;<=>?@ABBDDEGHJKMNPz", top) - 38
+          if n > 50 do
+            n = 112
+          end
+          i = charat("!5:BIS]dlqt}~2:BSSdlt~}~u~me!!!2!BSdt~}ume~", top) - 33
+          if i > 92 do
+            i = 100
+          end
+          i = i * 257
+          top = 0
         end
+      end
+      n = n * 257
+      bytes_append_int($pkt, n, 2)
+      bytes_append_int($pkt, n, 2)
+      if top > 0 and config.shock_feel == 4 do
+        # Snap: the first 25 ms only.
+        bytes_append_int($pkt, 100, 4)
+      else
+        bytes_append_int($pkt, i, 2)
+        bytes_append_int($pkt, i, 2)
       end
       ch = ch + 1
     end
 
-    if $want[0] == 0 and $want[1] == 0 and $kind == 0 do
-      # Nothing plays: 0 at least twice, and until the unit has confirmed it, 2 seconds at the most.
-      # The next start begins its pattern at the beginning.
-      $at[0] = 0
-      $at[1] = 0
-      return 0 if $zeros == 0
-      n = $zeros - 1
-      if n <= 18 and settled == 1 do
-        n = 0
+    value = $want[0] + $want[1]
+    if value > 0 do
+      $beat = $beat + 1
+      # A multiple of the length of every pattern
+      if $beat == 173880 do
+        $beat = 0
       end
-      $zeros = n
-    else
+    end
+    if value + $kind > 0 do
       $zeros = 20
+    else
+      # Nothing plays: 0 at least twice, and until the unit has confirmed it, 2 seconds at the most. The
+      # next start begins its pattern at the beginning.
+      $beat = 0
+      return 0 if $zeros == 0
+      $zeros = $zeros - 1
+      if $zeros <= 18 and $known[0] + $known[1] == 0 do
+        $zeros = 0
+      end
     end
 
-    if settled == 0 do
-      # A new number for a change; the same again while the unit has not confirmed it.
-      if $open == 0 or changed == 1 do
-        n = $seq + 1
-        if n > 15 do
-          n = 1
+    # A new number for a change; the same again while the unit has not confirmed it.
+    if $known[0] == 255 or $known[1] == 255 do
+      if $open != 1 do
+        $seq = $seq + 1
+        if $seq > 15 do
+          $seq = 1
         end
-        $seq = n
         $open = 1
-        ch = 0
-        while ch < 2 do
-          if $want[ch] != $known[ch] do
-            $known[ch] = 255
-          end
-          ch = ch + 1
-        end
       end
       bits = bits + $seq * 16
     end
-
-    bytes_clear($pkt)
-    n = 176 + bits * 256
-    bytes_append_int($pkt, n, 2)
-    n = $want[0] + $want[1] * 256
-    bytes_append_int($pkt, n, 2)
-
-    # The pulses: the time between them (ms) and their height (0-100), four times 25 ms of each.
-    ch = 0
-    while ch < 2 do
-      wave = $wave_a
-      if ch == 1 do
-        wave = $wave_b
-      end
-      n = strlen(wave)
-      i = $at[ch]
-      if ch == 1 and $pat[1] == $pat[0] do
-        # The same pattern for both: together, or half of it apart.
-        i = $at[0]
-        if config.alternate_channels do
-          i = i + round(n / 2)
-        end
-      end
-      if i >= n do
-        i = i - n
-      end
-      # Too far for a pattern that has just been chosen.
-      if i >= n do
-        i = 0
-      end
-      $at[ch] = i
-
-      period = 10
-      value = 0
-      if $want[ch] > 0 do
-        if step == 1 and $job[ch] >= 2 do
-          value = 100
-          period = $feel
-        else
-          # A character of the pattern, "0" and up, is a place in these two texts: the period is the code
-          # there less 38 (z: 112 ms), the height less 33 (~: 100).
-          i = charat(wave, i) - 48
-          period = charat("0000000000000223456789;;<=>?@ABBDDEGHJKMNPz", i) - 38
-          if period > 50 do
-            period = 112
-          end
-          value = charat("!5:BIS]dlqt}~2:BSSdlt~}~u~me!!!2!BSdt~}ume~", i) - 33
-          if value > 92 do
-            value = 100
-          end
-        end
-      end
-      part = value * 257
-      if period == 0 do
-        # Snap: the first 25 ms only.
-        period = 10
-        value = 100
-        part = 0
-      else
-        value = part
-      end
-      period = period * 257
-      bytes_append_int($pkt, period, 2)
-      bytes_append_int($pkt, period, 2)
-      bytes_append_int($pkt, value, 2)
-      bytes_append_int($pkt, part, 2)
-      ch = ch + 1
-    end
-    if $want[0] > 0 or $want[1] > 0 do
-      n = $at[0] + 1
-      $at[0] = n
-      n = $at[1] + 1
-      $at[1] = n
-    end
+    $pkt[1] = bits
     ble_write_no_response($pkt)
     return $want[0] + $want[1] * 256
-  end
-
-  on :tick with now do
-    int since
-    int over
-    int again
-    int step
-
-    return 0 if $ready == 0
-    # Below 0: the clock has turned negative since. Then a frame is due.
-    since = now - $last_tx_ms
-    over = since + $late - 100
-    return 0 if since >= 0 and over < 0 and $due == 0
-    return 0 if ble_tx_busy() != 0
-
-    # Bluetooth was held up since BF was written: this frame would take BF's place in the queue.
-    again = 0
-    if $limits_open == 1 and over > 100 do
-      again = 1
-    end
-
-    # Ten frames a second on average: the next one is due that much earlier. Not after a long break.
-    if since < 0 or over < 0 or over > 50 do
-      over = 0
-    end
-    $late = over
-    $last_tx_ms = now
-    $due = 0
-
-    # A shock that could not be sent for a second is over. (Below 0: this tick was on its way.)
-    if $kind > 0 do
-      if now - $play_ms > 1000 do
-        end_shock()
-      end
-      $play_ms = now
-    end
-
-    $read_in = $read_in - 1
-    if $read_in <= 0 do
-      if read_settings() == 1 do
-        again = 1
-      end
-      if config.test_shock != $test_was do
-        test_shock()
-      end
-    end
-    if again == 1 do
-      send_limits()
-      return 0
-    end
-    $limits_open = 0
-
-    step = 0
-    if $kind > 0 do
-      step = shock_step()
-    end
-    send_frame(step)
   end
 end
