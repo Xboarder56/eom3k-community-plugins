@@ -1,4 +1,4 @@
 {
   "list": true,
-  "warning": "E-stim, now with shocks (off until chosen). Mode is gone: A follows the motor and B is off until you set A Job and B Job, also after Mode 2 or 3. Only below the waist, not with a pacemaker or heart trouble. Start low. Not yet tried on a real unit. Read its README first."
+  "warning": "Experimental: not yet tried on a real unit. E-stim, now with shocks (off until chosen). Mode is gone: A follows the motor and B is off until you set A Job and B Job, also after Mode 2 or 3. Only below the waist, not with a pacemaker or heart trouble. Start low. Read its README first."
 }

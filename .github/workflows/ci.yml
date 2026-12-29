@@ -40,6 +40,10 @@ jobs:
       - name: Test
         run: mt-sdk test
 
+      # Its six patterns against the unit's own presets, which the plugin holds as text.
+      - name: Patterns of the Coyote plugin
+        run: python3 drivers/coyote/tests/check_patterns.py
+
       # Validates every plugin's name and version without writing anything.
       - name: Check packaging
         run: mt-sdk package --dry-run

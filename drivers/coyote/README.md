@@ -1,5 +1,7 @@
 # DG-Lab Coyote 3.0 Driver
 
+**Experimental: version 0.2.0 has not been tried on a real unit yet, only with a pretended one.**
+
 Bluetooth driver for the **DG-Lab Coyote 3.0** two-channel e-stim unit. For community firmware 2.1.3-rc.4 or
 newer. Unofficial, not connected with DG-Lab.
 
@@ -12,7 +14,6 @@ Each channel has a job: follow the motor with a pattern, give shocks when an org
 - Not with a pacemaker or other implant, and not with heart trouble. The notices that came with your unit
   have the full list ([a copy of the maker's guide](https://manuals.plus/dg-lab/coyote-030-coyote-e-stim-powerbox-3-0-manual)).
 - Start with low maxima. The same number feels different with other electrodes and in another place.
-- Version 0.2.0 has not been tried on a real unit yet, only with a pretended one.
 
 ## Coming from 0.1.2
 
@@ -101,5 +102,6 @@ turn can be lost: turn once more. While nothing plays the strength goes back to 
   the motor.
 - **Firmware older than 2.1.3-rc.4 gives no shocks at all.** Following the motor works. The oldest ones do
   not tell a toy's plugin about a STOP, so a shock would run on.
-- **If the EOM loses power or the link drops, it can no longer send a stop.** DG-Lab does not say what the unit
-  then does with its last strength, and nobody has tried it with this plugin. Keep the unit in reach.
+- **If the EOM loses power or the link drops in the middle of a shock, it can no longer send a stop.** What the
+  unit then does is not known yet: DG-Lab does not say, and nobody has tried it. Keep the unit's own switch in
+  reach.
