@@ -1,24 +1,93 @@
 # DG-Lab Coyote 3.0 Driver
 
-Bluetooth Low Energy driver for the **DG-Lab Coyote 3.0** dual-channel e-stim unit on Edge-o-Matic 3000 firmware `2.1.0-rc.4+`.
+Bluetooth driver for the **DG-Lab Coyote 3.0** two-channel e-stim unit. For community firmware 2.1.3-rc.4 or
+newer. Unofficial, not connected with DG-Lab.
 
-## STOP and the denial zap
+Each channel has a job: follow the motor with a pattern, give shocks when an orgasm is denied, or both.
+**Shocks are off until you give a channel that job.**
 
-- **On firmware 2.1.3 or newer**, STOP (on the device, its web page or an app) and switching to manual
-  mode end a zap that is running.
-- **On older firmware, STOP does not end a zap:** it runs on for the rest of **Denial Zap Duration**,
-  up to 10 seconds, because the device does not tell a toy's plugin about a stop. Keep the duration
-  short, and turn the Coyote itself down or off to end one.
+## Before you use it
 
-Following the motor (Mode `1` and `3`) ends with the motor on any firmware.
+- Electrodes only below the waist, never where the current can pass through the chest.
+- Not with a pacemaker or other implant, and not with heart trouble. The notices that came with your unit
+  have the full list ([a copy of the maker's guide](https://manuals.plus/dg-lab/coyote-030-coyote-e-stim-powerbox-3-0-manual)).
+- Start with low maxima. The same number feels different with other electrodes and in another place.
+- Version 0.2.0 has not been tried on a real unit yet, only with a pretended one.
 
-## Settings (`Menu → Plugin Settings → DG-Lab Coyote 3`)
+## Coming from 0.1.2
 
-| Setting | Range / Default | Description |
+The setting **Mode** is gone. After the update channel A follows the motor and channel B is off, whatever
+Mode was. Your maxima, the pattern and Alternate A/B stay.
+
+| You had | Set now |
+| --- | --- |
+| Mode 1 with channel B | **B Job** `1` |
+| Mode 2 (zap only) | **A Job** `2`, and **A Shock Max** to what your Channel A Limit was |
+| Mode 3 (both) | **A Job** `3`, and **A Shock Max** |
+
+The same for B. For a shock as strong at every edge as the old zap: **Shock Start** `100`, **Shock Step** `0`.
+A user of Mode 2 should do this before the next session, because channel A now follows the motor.
+
+## Settings
+
+| Setting | Range (default) | |
 | --- | --- | --- |
-| **Mode** | `1–3` (`1`) | `1` = Follow Motor speed, `2` = Denial Zap only (fires when *Denied* increments), `3` = Follow Motor + full-limit Denial Zap |
-| **Channel A Limit** | `0–200` (`25`) | Hardware `0xBF` soft limit and max strength for Channel A (`0` disables Channel A) |
-| **Channel B Limit** | `0–200` (`0`) | Hardware `0xBF` soft limit and max strength for Channel B (`0` disables Channel B by default) |
-| **Pattern** | `1–6` (`1`) | `1` = Breathing, `2` = Tide, `3` = Pulsating, `4` = Heartbeat, `5` = Rhythmic, `6` = Tease |
-| **Alternate A/B Phase** | `ON`/`OFF` (`OFF`) | Offsets Channel B by half a pattern cycle so pulses ping-pong between A and B |
-| **Denial Zap Duration** | `1–10 s` (`2 s`) | Burst length when *Denied* ticks up in Mode `2` or `3` |
+| **A Job**, **B Job** | 0-3 (A `1`, B `0`) | `0` off, `1` follows the motor, `2` shocks only, `3` both |
+| **A Motor Max**, **B Motor Max** | 0-200 (`25`, `0`) | Strength at full motor speed. Before: Channel A/B Limit |
+| **A Shock Max**, **B Shock Max** | 0-200 (`20`) | No shock is ever stronger |
+| **Pattern** | 1-6 (`1`) | Breathing, Tide, Pulsating, Heartbeat, Rhythmic, Tease |
+| **B Pattern** | 0-6 (`0`) | `0`: the same as A |
+| **Alternate A/B Phase** | off | With the same pattern on both: B half a pattern later |
+| **Shock Hits** | 1-5 (`1`) | Hits in one shock |
+| **Hit Length** | 1-5 (`3`) | In tenths of a second |
+| **Hit Gap** | 1-20 (`5`) | In tenths of a second |
+| **Feel** | 1-3 (`1`) | `1` smooth, `2` rough, `3` single knocks. With `3` a hit of 0.1 s has one knock at most |
+| **Shock Start %** | 10-100 (`50`) | The first shock of a session, in percent of Shock Max |
+| **Shock Step %** | 0-50 (`10`) | Added with every edge, up to 100 %. `0`: always the same |
+| **Silent After Edges** | 0-100 (`0`) | After so many edges the Coyote is silent until the next session. The last edge's shock still comes. `0`: never |
+| **Orgasm Shock s** | 0-60 (`0`) | After an orgasm the shock channels play their pattern at Shock Max for so long, once a session. `0`: off |
+| **Quiet Time s** | 5-120 (`10`) | See below |
+
+A changed setting works after half a second at most. A shock that is playing keeps its hits and its strength
+in percent.
+
+## Why not every denial gives a shock
+
+A shock makes muscles contract. The pressure sensor sees that, and it can look like the next edge or an
+orgasm. So that a shock cannot cause the next one:
+
+- While a shock plays, every denial and orgasm is ignored.
+- After it, a denial counts again only when the motor has run for **Quiet Time** without a break. A sooner one
+  gives no shock, does not make the next one stronger and is not counted.
+- An orgasm within Quiet Time after a shock is ignored too.
+
+If your rounds are shorter than Quiet Time, set it lower. A plugin that switches the motor off and on every
+few seconds keeps Quiet Time from ever being reached.
+
+## A session
+
+A session begins when you start automatic mode, and ends with STOP or manual mode. Shocks only come in a
+session. The rest of another plugin, such as Dynamic Round Limits, does not end it: the count and the strength go on.
+
+**Silent After Edges** quiets the Coyote only. The motor and the session go on; to end those after a number
+of edges use [Edge Goal](../../features/edge-goal).
+
+If the Coyote connects in the middle of a session (also after a lost link), it follows the motor, the first
+shock needs Quiet Time, and the strength begins at Shock Start again. With Silent After Edges set it stays
+silent until the next session, because the edges so far are not known.
+
+## The unit's own wheel
+
+While a channel plays, turn its wheel and the plugin keeps the change, as a share: from 20 down to 10 means
+half, for the pattern and for shocks. Turning up makes the pattern stronger, up to Motor Max, but never a shock
+stronger than its settings say. Connecting again, or changing one of that channel's maxima, forgets the wheel.
+While nothing plays the strength goes back to 0.
+
+## Stopping
+
+- STOP (on the device, its web page or an app) and manual mode end a shock. Following the motor ends with
+  the motor.
+- **Firmware older than 2.1.3-rc.4 gives no shocks at all.** Following the motor works. The oldest ones do
+  not tell a toy's plugin about a STOP, so a shock would run on.
+- **If the EOM loses power or the link drops, it can no longer send a stop.** DG-Lab does not say what the unit
+  then does with its last strength, and nobody has tried it with this plugin. Keep the unit in reach.
