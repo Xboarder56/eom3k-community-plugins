@@ -1,4 +1,5 @@
-# Tests for the DG-Lab Coyote 3.0 BLE driver
+# Tests for the DG-Lab Coyote 3.0 BLE driver. The table and byte functions are mocks here: what the
+# frames hold is checked by strength (want), not by their bytes.
 
 deftest for CoyoteDriver do
   mock ble_use_characteristic = (string uuid) -> 1
@@ -12,269 +13,399 @@ deftest for CoyoteDriver do
   mock bytes_clear = (int out) -> 0
   mock bytes_append_int = (int out, int val, int sz) -> 0
   mock log = (string msg) -> 0
-  mock millis = () -> 1000
+  mock get_output_mode = () -> "manual"
+  mock millis = () -> 100000
 
-  describe "GATT handshake and soft limits" do
-    test "negotiates MTU, subscribes 150B, reads battery, and writes BF soft limits" do
+  describe "connecting" do
+    test "asks for the MTU, notifications and battery, then sets the limits" do
       config do
+        int channel_a_job = 1
         int channel_a_limit = 35
-        int channel_b_limit = 15
+        int channel_b_job = 2
+        int channel_b_limit = 90
+        int channel_b_shock = 15
       end
 
       emit :connect
       expect ble_use_characteristic called with "150A"
       expect ble_request_mtu called
       assert $ready == 0
-
       emit :ble_mtu with 185
       expect ble_subscribe called with "150B"
-
       emit :ble_subscribed with 0
       expect ble_read called with "1500"
-
       emit :ble_read with 1
       assert $ready == 1
-      assert $sent_limit_a == 35
-      assert $sent_limit_b == 15
       expect ble_write_no_response called == 1 times
     end
-  end
 
-  describe "waveform pattern loader" do
-    test "loads period, half_period, and hex envelopes for all 6 presets" do
-      call load_pattern(1)
-      assert $period == 12
-      assert $half_period == 6
+    test "saved settings out of range are held" do
+      config do
+        int channel_a_job = 9
+        int channel_a_limit = 5000
+        int channel_b_job = 2
+        int channel_b_shock = 5000
+      end
 
-      call load_pattern(2)
-      assert $period == 22
-      assert $half_period == 11
+      emit :connect
+      emit :ble_read with 1
+      emit :tick with 100100
+      emit :tick with 100200
+      $kind = 2
+      $frames = 99
+      $play_ms = 100500
+      emit :tick with 100500
+      assert result == 0 + 200 * 256
+    end
 
-      call load_pattern(3)
-      assert $period == 8
-      assert $half_period == 4
+    test "in the middle of a session a shock needs Quiet Time first" do
+      mock get_output_mode = () -> "automatic"
+      emit :connect
+      assert $session == 1
+      assert $wait == 1
+      assert $silent == 0
+    end
 
-      call load_pattern(4)
-      assert $period == 16
-      assert $half_period == 8
-
-      call load_pattern(5)
-      assert $period == 26
-      assert $half_period == 13
-
-      call load_pattern(6)
-      assert $period == 16
-      assert $half_period == 8
+    test "in the middle of a session with Silent After it stays silent" do
+      config do
+        int silent_after = 5
+      end
+      mock get_output_mode = () -> "automatic"
+      emit :connect
+      assert $silent == 1
     end
   end
 
-  describe "motor-follow mode and channel scaling" do
+  describe "following the motor" do
     setup do
       emit :connect
-      emit :ble_mtu with 185
-      emit :ble_subscribed with 0
       emit :ble_read with 1
     end
 
-    test "re-pushes BF on limit change, scales A/B strengths, and wraps tick_idx" do
+    test "strength follows the speed up to the motor maximum" do
       config do
-        int mode = 1
+        int channel_a_job = 1
         int channel_a_limit = 40
+        int channel_b_job = 1
         int channel_b_limit = 20
-        int pattern = 1
       end
 
+      $read_in = 0
       emit :speed_change with 255
-      emit :tick with 200
-      assert $sent_limit_a == 40
-      assert $sent_limit_b == 20
-      expect ble_write_no_response called == 2 times
-
-      emit :tick with 300
-      assert $loaded_pat == 1
-      assert $last_str_a == 40
-      assert $last_str_b == 20
-      assert $tick_idx == 1
-      expect ble_write_no_response called == 3 times
-
-      $tick_idx = 11
+      emit :tick with 100100
+      emit :tick with 100200
+      assert result == 40 + 20 * 256
       emit :speed_change with 128
-      emit :tick with 400
-      assert $last_str_a == 20
-      assert $last_str_b == 10
-      assert $tick_idx == 0
+      emit :tick with 100300
+      assert result == 20 + 10 * 256
     end
 
-    test "sends two explicit zero B0 frames on stop then goes quiet" do
+    test "a stop of the motor goes out at the next tick, and frames end once the unit has confirmed it" do
       config do
-        int mode = 1
-        int channel_a_limit = 25
+        int channel_a_job = 1
+        int channel_a_limit = 40
       end
 
+      $read_in = 0
       emit :speed_change with 255
-      emit :tick with 200
-      assert $last_str_a == 25
-      expect ble_write_no_response called == 2 times
-
+      emit :tick with 100100
+      emit :tick with 100200
+      assert result == 40
       emit :speed_change with 0
-      emit :tick with 300
-      assert $last_str_a == 0
-      assert $zero_bursts == 1
-      expect ble_write_no_response called == 3 times
+      emit :tick with 100210
+      assert result == 0
+      assert $zeros == 19
+      assert $seq == 2
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 2 * idx * (2 - idx) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      emit :tick with 100320
+      assert $zeros == 0
+    end
 
-      emit :tick with 400
-      assert $zero_bursts == 0
-      expect ble_write_no_response called == 4 times
+    test "frames go on after the clock's turn" do
+      config do
+        int channel_a_job = 1
+        int channel_a_limit = 50
+      end
 
-      emit :tick with 500
-      expect ble_write_no_response called == 4 times
+      $read_in = 0
+      $last_tx_ms = 2147483600
+      emit :speed_change with 255
+      emit :tick with -2147483600
+      emit :tick with -2147483500
+      assert result == 50 + 0 * 256
+    end
+
+    test "a denial without a shock job plays nothing, and needs no Quiet Time" do
+      mock millis = () -> 200000
+      emit :mode_set with 1
+      emit :session_start with 0
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      assert $edges == 2
+      assert $kind == 0
+      assert $wait == 0
     end
   end
 
-  describe "denial punishment mode" do
+  describe "shocks" do
     setup do
+      config do
+        int channel_a_job = 1
+        int channel_a_limit = 30
+        int channel_b_job = 2
+        int channel_b_shock = 100
+        int shock_hits = 2
+        int shock_length = 1
+        int shock_gap = 1
+        int shock_start = 40
+        int shock_step = 25
+        int quiet_seconds = 10
+        int orgasm_seconds = 3
+        int silent_after = 0
+      end
       emit :connect
-      emit :ble_mtu with 185
-      emit :ble_subscribed with 0
       emit :ble_read with 1
-    end
-
-    # The device's clock turns negative after 24.8 days: 1 s into the zap here.
-    test "a zap ends across the clock's turn, and frames go on after it" do
-      config do
-        int mode = 3
-        int channel_a_limit = 50
-        int punishment_seconds = 2
-      end
-
-      emit :tick with 2147480000
-      mock millis = () -> 2147482648
-      emit :orgasm_denial with 300
-      emit :tick with 2147482748
-      assert $last_str_a == 50
-      emit :tick with -2147482000
-      assert $punish_ms == 0
-      emit :tick with -2147481800
-      assert $last_str_a == 0
-      emit :speed_change with 255
-      emit :tick with -2147481600
-      assert $last_str_a == 50
-    end
-
-    test "a toy that connects after the clock's turn gets frames" do
-      config do
-        int mode = 1
-        int channel_a_limit = 50
-      end
-
-      emit :tick with -2000000000
-      emit :speed_change with 255
-      emit :tick with -1999999800
-      assert $last_str_a == 50
-    end
-
-    test "mode 2 stays silent on motor speed and zaps for punishment_seconds on orgasm_denial" do
-      config do
-        int mode = 2
-        int channel_a_limit = 50
-        int punishment_seconds = 2
-        int pattern = 4
-      end
-
-      emit :tick with 200
-      assert $sent_limit_a == 50
-      expect ble_write_no_response called == 2 times
-
-      emit :speed_change with 200
-      emit :tick with 300
-      assert $zero_bursts == 0
-      expect ble_write_no_response called == 2 times
-
-      mock millis = () -> 1000
-      emit :orgasm_denial with 300
-      assert $punish_ms == 2000
-
-      emit :tick with 1500
-      assert $last_str_a == 50
-      expect ble_write_no_response called == 3 times
-
-      emit :tick with 3100
-      assert $punish_ms == 0
-      assert $last_str_a == 0
-      expect ble_write_no_response called == 4 times
-    end
-
-    test "manual mode ends a zap at once, with zero frames" do
-      config do
-        int mode = 3
-        int channel_a_limit = 50
-        int punishment_seconds = 10
-      end
-
-      emit :tick with 200
-      emit :speed_change with 0
-      emit :orgasm_denial with 300
-      emit :tick with 1500
-      assert $last_str_a == 50
-
-      emit :mode_set with 0
-      emit :tick with 1600
-      assert $last_str_a == 0
-      emit :tick with 1700
-      # BF twice, one zap frame, two zero frames
-      expect ble_write_no_response called == 5 times
-      emit :tick with 1800
-      expect ble_write_no_response called == 5 times
-    end
-
-    test "a user's stop ends it too, after speed 0 or before it" do
-      config do
-        int mode = 2
-        int channel_a_limit = 50
-        int punishment_seconds = 10
-      end
-
-      emit :tick with 200
-      emit :orgasm_denial with 300
-      emit :tick with 1500
-      assert $last_str_a == 50
-      emit :user_stop with 0
-      emit :speed_change with 0
-      emit :tick with 1600
-      assert $last_str_a == 0
-
-      emit :orgasm_denial with 300
-      emit :tick with 1700
-      assert $last_str_a == 50
-      emit :speed_change with 0
-      emit :user_stop with 0
-      emit :tick with 1800
-      assert $last_str_a == 0
-    end
-
-    test "automatic and plugin mode do not end it" do
-      config do
-        int mode = 2
-        int channel_a_limit = 50
-      end
-
-      emit :orgasm_denial with 300
+      emit :tick with 100100
+      mock millis = () -> 200000
       emit :mode_set with 1
-      emit :mode_set with 2
-      assert $punish_ms == 2000
+      emit :session_start with 0
     end
 
-    test "manual mode with the motor on goes on following it" do
-      config do
-        int mode = 3
-        int channel_a_limit = 50
-      end
-
-      emit :tick with 200
+    test "hit, gap, hit, over: the other channel goes on with the motor" do
       emit :speed_change with 255
+      emit :orgasm_denial with 300
+      assert $kind == 1
+      assert $pct == 40
+      assert $frames == 3
+      emit :tick with 200100
+      assert result == 30 + 40 * 256
+      emit :tick with 200200
+      assert result == 30 + 0 * 256
+      emit :tick with 200300
+      assert result == 30 + 40 * 256
+      emit :tick with 200400
+      assert result == 30
+      assert $kind == 0
+      assert $wait == 1
+    end
+
+    test "a denial counts again only after Quiet Time with the motor on, and the next shock is stronger" do
+      emit :speed_change with 255
+      emit :orgasm_denial with 300
+      emit :orgasm_denial with 300
+      assert $edges == 1
+      emit :user_stop with 0
+      assert $kind == 0
+
+      mock millis = () -> 209999
+      emit :orgasm_denial with 300
+      assert $kind == 0
+      assert $edges == 1
+
+      # A break in the run: it begins again.
+      emit :speed_change with 0
+      emit :speed_change with 100
+      mock millis = () -> 215000
+      emit :orgasm_denial with 300
+      assert $kind == 0
+      assert $edges == 1
+
+      mock millis = () -> 219999
+      emit :orgasm_denial with 300
+      assert $edges == 2
+      assert $pct == 65
+    end
+
+    test "with the motor off nothing counts, however long" do
+      emit :orgasm_denial with 300
+      emit :user_stop with 0
+      mock millis = () -> 900000
+      emit :orgasm_denial with 300
+      assert $edges == 1
+      assert $kind == 0
+    end
+
+    test "never over the shock maximum" do
+      $edges = 50
+      emit :orgasm_denial with 300
+      assert $pct == 100
+    end
+
+    test "manual mode ends a shock at the next tick, and no session means no shock" do
+      emit :orgasm_denial with 300
+      emit :tick with 200100
+      assert result == 0 + 40 * 256
       emit :mode_set with 0
-      emit :tick with 300
-      assert $last_str_a == 50
+      assert $kind == 0
+      emit :tick with 200110
+      assert result == 0 + 0 * 256
+      mock millis = () -> 900000
+      emit :orgasm_denial with 300
+      emit :orgasm_start with 300
+      assert $kind == 0
+    end
+
+    test "after an orgasm: the shock maximum, once a session, not within Quiet Time" do
+      emit :orgasm_denial with 300
+      emit :user_stop with 0
+      mock millis = () -> 209999
+      emit :orgasm_start with 300
+      assert $kind == 0
+      mock millis = () -> 210000
+      emit :orgasm_start with 300
+      assert $kind == 2
+      assert $frames == 30
+      emit :tick with 210100
+      assert result == 0 + 100 * 256
+      emit :user_stop with 0
+      mock millis = () -> 900000
+      emit :orgasm_start with 300
+      assert $kind == 0
+    end
+
+    test "Silent After: the last edge's shock comes, then nothing until the next session" do
+      config do
+        int channel_a_job = 1
+        int channel_a_limit = 30
+        int channel_b_job = 2
+        int channel_b_shock = 100
+        int shock_start = 40
+        int shock_step = 25
+        int silent_after = 1
+      end
+      emit :speed_change with 255
+      emit :orgasm_denial with 300
+      assert $silent == 1
+      emit :tick with 200100
+      assert result == 0 + 40 * 256
+      emit :mode_set with 0
+      mock millis = () -> 900000
+      emit :session_start with 0
+      emit :mode_set with 1
+      assert $silent == 0
+      assert $edges == 0
+    end
+
+    test "another plugin's rest does not begin a new session" do
+      emit :orgasm_denial with 300
+      emit :mode_set with 2
+      emit :mode_set with 1
+      assert $edges == 1
+      assert $session == 1
+      assert $kind == 1
+    end
+
+    test "automatic mode that a plugin starts after manual mode is no session" do
+      emit :mode_set with 0
+      emit :mode_set with 1
+      assert $session == 0
+    end
+
+    test "a shock that could not be sent for a second is over" do
+      emit :orgasm_denial with 300
+      emit :tick with 200100
+      emit :tick with 201200
+      assert $kind == 0
+      assert result == 0 + 0 * 256
+    end
+  end
+
+  describe "the wheel" do
+    setup do
+      config do
+        int channel_a_job = 3
+        int channel_a_limit = 40
+        int channel_a_shock = 100
+      end
+      emit :connect
+      emit :ble_read with 1
+      emit :speed_change with 255
+      emit :tick with 100100
+      assert result == 40 + 0 * 256
+    end
+
+    test "an unconfirmed strength is sent again with the same number, a confirmed one is left alone" do
+      assert $open == 1
+      assert $seq == 1
+      emit :tick with 100200
+      assert $seq == 1
+      assert $open == 1
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 1 * idx * (2 - idx) * (3 - idx) / 2 + 40 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      assert $open == 0
+      emit :tick with 100300
+      assert $seq == 1
+      assert $open == 0
+    end
+
+    test "an answer to an older change says nothing" do
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 9 * idx * (2 - idx) * (3 - idx) / 2 + 40 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      assert $open == 1
+    end
+
+    test "turned down it stays down, and shocks are weaker by it" do
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 1 * idx * (2 - idx) * (3 - idx) / 2 + 40 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 0 * idx * (2 - idx) * (3 - idx) / 2 + 20 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      emit :tick with 100200
+      assert result == 20
+      assert $open == 0
+      $kind = 2
+      $frames = 99
+      $play_ms = 100600
+      emit :tick with 100600
+      assert result == 49
+    end
+
+    test "turned up it does not make shocks stronger, nor the pattern more than its maximum" do
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 1 * idx * (2 - idx) * (3 - idx) / 2 + 40 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 0 * idx * (2 - idx) * (3 - idx) / 2 + 60 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      emit :tick with 100200
+      assert result == 40
+      $kind = 2
+      $frames = 99
+      $play_ms = 100700
+      emit :tick with 100700
+      assert result == 100
+    end
+
+    test "before the unit has confirmed a frame only a turn down counts" do
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 0 * idx * (2 - idx) * (3 - idx) / 2 + 41 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      $kind = 2
+      $frames = 99
+      $play_ms = 100800
+      emit :tick with 100800
+      assert result == 100
+      emit :tick with 100200
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 0 * idx * (2 - idx) * (3 - idx) / 2 + 20 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      $kind = 2
+      $frames = 99
+      $play_ms = 100900
+      emit :tick with 100900
+      assert result < 100
+    end
+
+    test "a new maximum forgets it" do
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 1 * idx * (2 - idx) * (3 - idx) / 2 + 40 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      mock ble_rx_byte = (int idx) -> 177 * (1 - idx) * (2 - idx) * (3 - idx) / 6 + 0 * idx * (2 - idx) * (3 - idx) / 2 + 20 * idx * (idx - 1) * (3 - idx) / 2 + 0 * idx * (idx - 1) * (idx - 2) / 6
+      emit :ble_notify with 4
+      config do
+        int channel_a_job = 3
+        int channel_a_limit = 41
+        int channel_a_shock = 100
+      end
+      $read_in = 0
+      $kind = 0
+      emit :tick with 101000
+      assert result == 41
     end
   end
 end

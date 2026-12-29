@@ -604,7 +604,7 @@ defplugin CoyoteDriver do
     return 2
   end
 
-  # The next frame. step: see shock_step.
+  # The next frame. step: see shock_step. Returns both strengths, A + 256 * B, for the tests.
   def send_frame(int step) do
     int ch
     int i
@@ -763,6 +763,7 @@ defplugin CoyoteDriver do
       $at[1] = n
     end
     ble_write_no_response($pkt)
+    return $want[0] + $want[1] * 256
   end
 
   on :tick with now do
