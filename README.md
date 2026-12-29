@@ -109,8 +109,8 @@ spacing, which is what the Download links serve. CI checks that every plugin fit
 
 ## Writing a plugin
 
-**[EVENTS.md](EVENTS.md) lists every event a plugin can use,** with examples: the knob, the motor, edges, a session's
-start. The functions are in the firmware's
+**[EVENTS.md](EVENTS.md) lists every event a plugin can use,** with examples, and shows
+what Maus-Tec's firmware has, what the community firmware adds, and from which version. The functions are in the firmware's
 [plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md).
 
 Before you change a plugin, read [AGENTS.md](AGENTS.md): the rules that are easy to break, and what a push publishes.

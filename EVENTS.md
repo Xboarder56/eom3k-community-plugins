@@ -19,58 +19,74 @@ every event and says who gets it. The details, and the functions a plugin can ca
 
 ## All events
 
-**Feature** is a plugin of the type `feature`, **Toy** a `ble_driver`. "Since" is empty for what firmware 2.1.0 has
-already. A plugin with a handler for an event that its firmware does not know loads all the same: the event
-just never comes.
+**Stock** is Maus-Tec's own firmware (2.0.2 to 2.1.0-rc.1, its newest), and **Community** is
+[this project's](https://github.com/Xboarder56/eom3k-community-firmware). **Feature** is a plugin of the type
+`feature`, **Toy** a `ble_driver`.
+
+- **yes** means every version, **no** means never, and a number is the first version that has it. 2.1.3 is in
+  preparation: its release candidates (rc.4 and newer have all of this) are on the test channel.
+- A plugin with a handler for an event that its firmware does not know loads all the same: the event just never comes.
 
 ### The session and the motor
 
-| Event | Argument | When | Feature | Toy | Since |
+| Event | Argument | When | Stock | Community, Feature | Community, Toy |
 |---|---|---|---|---|---|
-| `session_start` | 0 the device's AUTO button, 1 the web page, an app or a phone | A person starts automatic mode. Not when a plugin starts it | yes | yes | 2.1.3 |
-| `mode_set` | 0 manual, 1 automatic, 2 a plugin has the motor | The mode is set, also to the same one again. Every STOP sends 0 | yes | since 2.1.3 | |
-| `user_stop` | always 0 | A user's stop ended a running session. Comes with `mode_set` 0 | yes | yes | 2.1.3 |
-| `round_start` | 0 the first round, 1 after a pause | Automatic mode has started the motor | yes | yes | 2.1.3 |
-| `speed_change` | speed, 0 to 255 | The motor's speed changes. Since 2.1.3 also with 0 at every stop, and once after `connect` in a toy's driver | yes | yes | |
-| `knob_turn` | steps: above 0 clockwise, below 0 the other way | The knob is turned while a plugin has the motor | yes | no | 2.1.3 |
-| `tick` | milliseconds since the start | All the time, many times a second | yes | yes | |
+| `session_start` | 0 the device's AUTO button, 1 the web page, an app or a phone | A person starts automatic mode. Not when a plugin starts it | no | 2.1.3 | 2.1.3 |
+| `mode_set` | 0 manual, 1 automatic, 2 a plugin has the motor | The mode is set, also to the same one again. Every STOP sends 0 | Feature only | yes | 2.1.3 |
+| `user_stop` | always 0 | A user's stop ended a running session. Comes with `mode_set` 0 | no | 2.1.3 | 2.1.3 |
+| `round_start` | 0 the first round, 1 after a pause | Automatic mode has started the motor | no | 2.1.3 | 2.1.3 |
+| `speed_change` | speed, 0 to 255 | The motor's speed changes | yes | yes | yes |
+| `knob_turn` | steps: above 0 clockwise, below 0 the other way | The knob is turned while a plugin has the motor | no | 2.1.3 | no |
+| `tick` | milliseconds since the start | All the time, many times a second | Toy; Feature from 2.1.0-rc.1 | yes | yes |
 
 ### Arousal (permission `arousal:read`)
 
-| Event | Argument | When | Feature | Toy | Since |
+| Event | Argument | When | Stock | Community, Feature | Community, Toy |
 |---|---|---|---|---|---|
-| `arousal_change` | arousal | It changes. It can also come with the same value again | yes | yes | |
-| `orgasm_denial` | arousal | An edge: the limit was reached and the motor stops | yes | yes | |
-| `orgasm_permit` | arousal | The limit was reached and the vibration mode goes on | yes | yes | |
-| `edge_start` | arousal | Orgasm detection follows a long squeeze. **Not an edge:** that is `orgasm_denial` | yes | yes | |
-| `orgasm_start` | arousal | Orgasm detection reports an orgasm. It can be wrong | yes | yes | |
+| `arousal_change` | arousal | It changes. It can also come with the same value again | yes | yes | yes |
+| `orgasm_denial` | arousal | An edge: the limit was reached and the motor stops | Feature only | yes | 2.1.0 |
+| `orgasm_permit` | arousal | The limit was reached and the vibration mode goes on | Feature only | yes | 2.1.0 |
+| `orgasm_start` | arousal | Orgasm detection reports an orgasm. It can be wrong | Feature only | yes | 2.1.0 |
+| `edge_start` | arousal | Orgasm detection follows a long squeeze. **Not an edge:** that is `orgasm_denial` | never sent | 2.1.0 | 2.1.0 |
 
 ### The device
 
-| Event | Argument | When | Feature | Toy | Since |
+| Event | Argument | When | Stock | Community, Feature | Community, Toy |
 |---|---|---|---|---|---|
-| `lock_changed` | 1 locked, 0 unlocked | The controls are locked or unlocked | yes | no | |
-| `config_changed` | none | The device's settings were saved | yes | no | |
-| `sensor_fault` | 1 stopped, 0 the readings are back | The pressure sensor gave no reading and the motor was stopped | yes | no | 2.1.3 |
-| `http_response` | HTTP status | This plugin's web request is finished. Permission `net:http` | yes | yes | |
-| `remote_...` | a number | A WebSocket client calls it ([how](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md#remote-events-remote_-handlers)) | yes | no | |
+| `lock_changed` | 1 locked, 0 unlocked | The controls are locked or unlocked | no | 2.1.0 | no |
+| `config_changed` | none | The device's settings were saved | no | 2.1.0 | no |
+| `sensor_fault` | 1 stopped, 0 the readings are back | The pressure sensor gave no reading and the motor was stopped | no | 2.1.3 | no |
+| `http_response` | HTTP status | This plugin's web request is finished. Permission `net:http` | no | 2.1.0 | 2.1.0 |
+| `remote_...` | a number | A WebSocket client calls it ([how](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md#remote-events-remote_-handlers)) | no | 2.1.0 | no |
 
 ### Bluetooth, for a toy's driver only
 
-| Event | Argument | When | Permission |
-|---|---|---|---|
-| `connect`, `disconnect` | none | The toy connects, or its link is gone | none |
-| `ble_read` | bytes read, below 0 an error | A `ble_read` is finished | `ble:read` |
-| `ble_notify` | bytes received | The toy sent something | `ble:notify` |
-| `ble_subscribed` | 0, below 0 an error | A `ble_subscribe` is finished | `ble:notify` |
-| `ble_secured` | 0, below 0 an error | A `ble_secure` is finished | `ble:secure` |
-| `ble_mtu` | the size | A `ble_request_mtu` is finished | `ble:write` |
+| Event | Argument | When | Permission | Stock | Community |
+|---|---|---|---|---|---|
+| `connect`, `disconnect` | none | The toy connects, or its link is gone | none | yes | yes |
+| `ble_read` | bytes read, below 0 an error | A `ble_read` is finished | `ble:read` | no | 2.1.0 |
+| `ble_notify` | bytes received | The toy sent something | `ble:notify` | no | 2.1.0 |
+| `ble_subscribed` | 0, below 0 an error | A `ble_subscribe` is finished | `ble:notify` | no | 2.1.0 |
+| `ble_secured` | 0, below 0 an error | A `ble_secure` is finished | `ble:secure` | no | 2.1.0 |
+| `ble_mtu` | the size | A `ble_request_mtu` is finished | `ble:write` | no | 2.1.0 |
+
+### The same, but it behaves differently
+
+| What | Stock | Community |
+|---|---|---|
+| The argument of `orgasm_denial`, `orgasm_permit` and `orgasm_start` | always 0 | the arousal, from 2.1.0 |
+| STOP when the speed is 0 already | no `speed_change` | `speed_change` 0 again, from 2.1.3: a toy that missed one stops |
+| A toy's driver after `connect` | waits for the next change of speed | gets the present speed once, from 2.1.3 |
+| [Two commands to a toy](#two-commands-to-a-toy) in one handler | only the last one goes out | both go out, from 2.1.3 |
+| [`delay`](#waiting) | as long as you say | 100 ms at most, from 2.1.3 |
+| Who can set the motor's speed in plugin mode | every plugin (stock has this mode from 2.1.0-rc.1) | only the one that took the motor, from 2.1.3 |
+| The speed set by hand in manual mode | no `speed_change` | `speed_change`, from 2.1.0 |
 
 ## The knob
 
 In manual mode the knob sets the speed, and in automatic mode the Arousal Limit: a plugin does not hear of it.
-**While a plugin has the motor, the knob is the plugin's** (firmware 2.1.3 and newer; in older firmware it does
-nothing then). It needs the permission `motor:write`:
+**While a plugin has the motor, the knob is the plugin's** (community firmware 2.1.3 and newer; in stock and in
+older versions it does nothing then). It needs the permission `motor:write`:
 
 ```elixir
 globals do
@@ -105,16 +121,16 @@ for the session, or the speed.
 
 ## Two commands to a toy
 
-`Vibrate:10;` and then `Air:Level:2;` in one handler: firmware 2.1.3 sends both. **Older firmware keeps one waiting
-command for each toy, so the second takes the place of the first,** and after a STOP the toy can keep running. If your
-plugin has to run on older firmware, send the second one from a later `tick`. A short `delay` between them
-helps too, but holds up the device (below). The rules are in the
+`Vibrate:10;` and then `Air:Level:2;` in one handler: community firmware 2.1.3 sends both. **Stock and older
+versions keep one waiting command for each toy, so the second takes the place of the first,** and after
+a STOP the toy can keep running. If your plugin has to run there too, send the second one from a later `tick`. A
+short `delay` between them helps too, but holds up the device (below). The rules are in the
 [plugin API doc](https://github.com/Xboarder56/eom3k-community-firmware/blob/main/doc/PluginHostAPI.md#bluetooth-ble_driver-plugins).
 
 ## Waiting
 
-**`delay` stops the whole device, not only your plugin:** no look at the arousal, no buttons. Since 2.1.3 one call waits
-100 ms at most. To do something later, keep the time it began and look at it in `tick`:
+**`delay` stops the whole device, not only your plugin:** no look at the arousal, no buttons. From community
+firmware 2.1.3 on, one call waits 100 ms at most. To do something later, keep the time it began and look at it in `tick`:
 
 ```elixir
 globals do
