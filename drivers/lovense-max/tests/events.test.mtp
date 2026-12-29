@@ -119,6 +119,18 @@ deftest for LovenseMaxDriver do
       expect ble_write not called
     end
 
+    test "without a setting of the user the air goes to 3" do
+      $last_speed        = 128
+      $last_toggle_ms    = 0
+      $air_phase         = 1
+      $current_period_ms = 2000
+
+      mock millis = () -> 1000
+      emit :tick
+
+      expect ble_write called with "Air:Level:3;"
+    end
+
     test "toggles air phase when half period elapses" do
       config do
         bool osc_enabled = true

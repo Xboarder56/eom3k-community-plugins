@@ -26,7 +26,7 @@ Matches devices advertising with the `LVS-Max` name prefix (e.g. `LVS-Max20`).
 |--------|-------|---------|-------------|
 | `max_level` | 0–20 | 20 | Maximum vibration speed |
 | `air_min` | 0–5 | 1 | Air level at the deflated end of each stroke |
-| `air_max` | 0–5 | 4 | Air level at the inflated end of each stroke |
+| `air_max` | 0–5 | 3 | Air level at the inflated end of each stroke. Lovense's own app interface goes up to 3, notes on the Bluetooth command up to 5: 4 and 5 may do nothing more than 3 |
 | `osc_period_ms` | 500–10000 | 2000 | Duration of one full inflate/deflate cycle (ms) |
 | `osc_enabled` | bool | true | Disable to stop oscillation (holds at `air_min`) |
 | `osc_period_min_ms` | 200–10000 | 400 | Oscillation period at full vibration speed (ms); only used when `osc_speed_linked` is enabled |
