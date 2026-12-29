@@ -5,6 +5,9 @@
 # minimum and maximum air level at a configurable period while the speed is above 0.
 # Oscillation speed can optionally be linked to the current vibration speed.
 #
+# air_max is 3 by default: the highest level that all sources agree on. What a Max does with 4 and 5 is
+# not known.
+#
 # Author: Maus-Tec Electronics
 # License: MIT
 #
@@ -14,7 +17,7 @@
 #
 defplugin LovenseMaxDriver do
   @display_name "Lovense Max Driver"
-  @version      "1.0.2"
+  @version      "1.0.3"
   @sdk_version  "~> 1.1.0"
   @type         "ble_driver"
   @description  "BLE driver for Lovense Max: vibration motor and oscillating pneumatic air actuator"
@@ -35,7 +38,7 @@ defplugin LovenseMaxDriver do
     # Air Min Level
     int air_min = 1, min: 0, max: 5
 
-    # Air Max Level (3 is the highest that all sources agree on; what a Max does with 4 and 5 is not known)
+    # Air Max Level
     int air_max = 3, min: 0, max: 5
 
     # Oscillation Period (ms)

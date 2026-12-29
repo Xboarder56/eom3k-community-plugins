@@ -55,6 +55,8 @@ it only when the owner asks.
 - **Edit `plugin.mtp`, never `plugin.json`.** `plugin.json` is build output: CI rejects one next to
   a `.mtp`, and git ignores `dist/`. Only `features/hello-world` and `features/brainfuck` have no
   `.mtp`: there `plugin.json` is the source.
+- **The comment above a setting is its name on the screen** (its `label` in the built file). Write the
+  setting's name there and nothing else; explain it in the README or at the top of the file.
 - **Raise `@version` with every change to a plugin:** an update is offered only for a higher one.
 - **Every plugin with a `plugin.mtp` has a `listing.json`,** with exactly `list` and `warning`. The
   warning is what a user must know before installing. "Untested on real hardware" stays until
