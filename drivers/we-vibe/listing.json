@@ -1,0 +1,4 @@
+{
+  "list": true,
+  "warning": "Untested on real hardware. It is not known what these toys do when the Bluetooth link is lost: the toy may keep running, so keep its own button within reach. Try it in your hand first. Read its README first."
+}

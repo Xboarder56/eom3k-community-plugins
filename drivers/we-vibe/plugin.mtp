@@ -1,0 +1,287 @@
+# We-Vibe driver plugin for EOM3K (community firmware 2.1.3 or newer)
+#
+# The protocol facts (names, motors, levels, packets) are from the Buttplug project,
+# github.com/buttplugio/buttplug. No code is copied from it.
+#
+# One characteristic takes everything. The toy's name says which of four packets it understands, how many
+# motors it has and what its top level is. a, b and c are the levels of motor 1, 2 and 3; a toy with one
+# motor gets b = a.
+#
+#   1 old      0F 03 00 ab 00 03 00 00      ab: one byte, a in the high half and b in the low half
+#   2 8-bit    0F 03 00 b+3 a+3 s 00 00     s: 1 if a is on, plus 2 if b is on
+#   3 Chorus   0F 03 00 a b s 00 00
+#   stop of these three: 0F and seven times 00
+#   4 Chorus Pro   E0 b a c 00 00 00 00 00 pb pa pc 00 00 00 00     p: 03 if that motor is on, else AA
+#
+# - All motors are in one packet, and all packets go to one characteristic: a waiting one is replaced by
+#   the next, so a stop never waits behind a speed.
+# - Buttplug begins with 0F 03 00 99 00 03 00 00 on the old models. That is an ordinary speed command, both
+#   motors at 9 of 15: it is left out, as the first real speed does the same.
+# - A name that is not in the list, or no such characteristic: kind stays 0, and nothing is ever written.
+# - The first 2.1.3 (29 December 2026) takes ble_name as one name, so no toy matches, and it has no
+#   ble_peer_name: a handler would end there, before kind is set.
+# - Every connection has its own variables, new with the values below.
+#
+# Author: Xboarder56
+# License: MIT
+#
+defplugin WeVibeDriver do
+  @display_name "We-Vibe"
+  @version      "0.1.0"
+  @sdk_version  "~> 1.1.0"
+  @type         "ble_driver"
+  @description  "Untested BLE driver for We-Vibe toys with one, two or three motors"
+  @author       "Xboarder56"
+  @license      "MIT"
+  @repository   "https://github.com/Xboarder56/eom3k-community-plugins"
+  @platforms    ["file:../../api/eom3k-2.1.3.json"]
+  @permissions  ["ble:write"]
+
+  match do
+    ble_name "Cougar|4 Plus|4_Plus|4plus|classic|Classic|Gala|Nova|Sync|Bloom|Ditto|Jive|Pivot|Rave|Verge|Wish|Melt|Melt 2|Wand|Wand 2|Moxie|Jive 2|Jive Lite|Vector|Bond|Nelson|Nova2|Nova_2|Nova 2|Chorus|skeena|Sync 2|Sync Go|Sync O|Sync Lite|Chorus Pro"
+  end
+
+  config do
+    # Enabled
+    bool enabled = true
+
+    # Motor 1 Max %
+    int motor_1_max = 100, min: 0, max: 100
+
+    # Motor 2 Max %
+    int motor_2_max = 100, min: 0, max: 100
+
+    # Motor 3 Max %
+    int motor_3_max = 100, min: 0, max: 100
+  end
+
+  globals do
+    # The packet (1 to 4, see above; 0: write nothing), the number of motors, the top level
+    int kind = 0
+    int motors = 1
+    int top = 0
+
+    int speed = 0
+    # The levels last written, in one number: a + 32 * b + 1024 * c
+    int sent = 0
+    # 1 after a stop, until it has been sent once more
+    int again = 0
+    int last_ms = 0
+    int pkt[16]
+  end
+
+  # The level for the present speed with this maximum. A speed so low that it rounds to 0 is a stop.
+  def level(int percent) do
+    int n
+
+    # A saved setting can have any value, and a level over the top would be another packet.
+    n = percent
+    n = 0 if n < 0
+    n = 100 if n > 100
+    n = round(n * $speed * $top / 25500)
+    return n
+  end
+
+  # Writes the levels for the present speed: always (1), or only if they are not the last ones (0).
+  def update(int always) do
+    int a
+    int b
+    int c
+    int n
+    int p
+
+    return 0 if $kind == 0
+
+    a = 0
+    b = 0
+    c = 0
+    # Speed 0 needs no setting: nothing that could fail stands before a stop.
+    p = 0
+    if $speed > 0 do
+      p = config.enabled
+    end
+    if p != 0 do
+      a = level(config.motor_1_max)
+      b = a
+      if $motors > 1 do
+        b = level(config.motor_2_max)
+      end
+      if $motors > 2 do
+        c = level(config.motor_3_max)
+      end
+    end
+
+    n = a + b * 32 + c * 1024
+    return 0 if always == 0 and n == $sent
+    $sent = n
+    $again = 0
+    if n == 0 do
+      $again = 1
+    end
+
+    if $kind == 4 do
+      $pkt[0] = 224
+      $pkt[1] = b
+      $pkt[2] = a
+      $pkt[3] = c
+      n = 4
+      while n < 16 do
+        $pkt[n] = 0
+        n = n + 1
+      end
+      p = 170
+      p = 3 if b > 0
+      $pkt[9] = p
+      p = 170
+      p = 3 if a > 0
+      $pkt[10] = p
+      p = 170
+      p = 3 if c > 0
+      $pkt[11] = p
+      ble_write($pkt)
+      return 1
+    end
+
+    # The stop first: eight bytes, all 0 but the first.
+    $pkt[0] = 15
+    p = 1
+    while p < 8 do
+      $pkt[p] = 0
+      p = p + 1
+    end
+    if n > 0 do
+      $pkt[1] = 3
+      if $kind == 1 do
+        n = a * 16 + b
+        $pkt[3] = n
+        $pkt[5] = 3
+      else
+        n = 0
+        n = 1 if a > 0
+        if b > 0 do
+          n = n + 2
+        end
+        $pkt[5] = n
+        if $kind == 2 do
+          a = a + 3
+          b = b + 3
+          $pkt[3] = b
+          $pkt[4] = a
+        else
+          $pkt[3] = a
+          $pkt[4] = b
+        end
+      end
+    end
+    ble_write($pkt)
+    return 1
+  end
+
+  # 1 if the name is one of these four. (Fewer than four: one is given twice.)
+  def one_of(string name, string a, string b, string c, string d) do
+    return 1 if strcmp(name, a) == 0
+    return 1 if strcmp(name, b) == 0
+    return 1 if strcmp(name, c) == 0
+    return 1 if strcmp(name, d) == 0
+    return 0
+  end
+
+  on :connect do
+    string name
+    int k
+
+    name = ble_peer_name()
+    k = 0
+    if one_of(name, "Bloom", "Ditto", "Jive", "Pivot") + one_of(name, "Rave", "Verge", "Wish", "Wish") > 0 do
+      k = 1
+      $top = 15
+    end
+    if one_of(name, "Cougar", "4 Plus", "4_Plus", "4plus") + one_of(name, "classic", "Classic", "Gala", "Nova") + one_of(name, "Sync", "Sync", "Sync", "Sync") > 0 do
+      k = 1
+      $top = 15
+      $motors = 2
+    end
+    if one_of(name, "Moxie", "Jive 2", "Jive Lite", "Vector") > 0 do
+      k = 2
+      $top = 12
+      $motors = 2 if strcmp(name, "Vector") == 0
+    end
+    if one_of(name, "Melt", "Melt 2", "Wand", "Wand 2") > 0 do
+      k = 2
+      $top = 22
+    end
+    if one_of(name, "Bond", "Nelson", "Nelson", "Nelson") > 0 do
+      k = 2
+      $top = 27
+    end
+    if one_of(name, "Nova2", "Nova_2", "Nova 2", "Nova 2") > 0 do
+      k = 2
+      $top = 27
+      $motors = 2
+    end
+    if one_of(name, "Sync O", "Sync Lite", "Sync Lite", "Sync Lite") > 0 do
+      k = 3
+      $top = 30
+    end
+    if one_of(name, "Chorus", "skeena", "Sync 2", "Sync Go") > 0 do
+      k = 3
+      $top = 30
+      $motors = 2
+    end
+    if strcmp(name, "Chorus Pro") == 0 do
+      k = 4
+      $top = 30
+      $motors = 3
+    end
+
+    if k == 0 do
+      log("we-vibe: unknown name, nothing is sent")
+      return 0
+    end
+    if ble_use_characteristic("f000c000-0451-4000-b000-000000000000") != 1 do
+      log("we-vibe: not a We-Vibe toy, nothing is sent")
+      return 0
+    end
+
+    $kind = k
+    # Speed is 0 here: a stop. The firmware tells the present speed next.
+    update(1)
+  end
+
+  on :disconnect do
+    $kind = 0
+  end
+
+  # Also the same speed again: a repeated 0 is a repeated stop.
+  on :speed_change with value do
+    value = 0 if value < 0
+    value = 255 if value > 255
+    $speed = value
+    $last_ms = millis()
+    update(1)
+  end
+
+  # Twice a second: a stop is sent once more, and a changed setting is used.
+  on :tick with now do
+    return 0 if $kind == 0
+    return 0 if $speed == 0 and $again == 0
+    return 0 if now - $last_ms < 500
+    $last_ms = now
+
+    if $again == 1 do
+      # The first stop is still on its way: look again later.
+      return 0 if ble_tx_busy() != 0
+      # What is written now is the same stop, or the speed if a setting has allowed it meanwhile.
+      update(1)
+      $again = 0
+      return 0
+    end
+    update(0)
+  end
+
+  # For the tests only, which cannot read an array: two bytes of the last packet as one number, first * 256 +
+  # second. The firmware sends this event after ble_request_mtu, which this plugin never calls.
+  on :ble_mtu with at do
+    return $pkt[at] * 256 + $pkt[at + 1]
+  end
+end

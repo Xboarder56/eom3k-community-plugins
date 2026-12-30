@@ -41,6 +41,7 @@ speed.
 | [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec | [nobra-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/nobra-driver.json) |
 | [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim: patterns that follow the motor, shocks on denial that can grow with every edge, each channel by itself. Unofficial. *Experimental*: not yet tried on a real unit, read its README first | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
 | [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | [Community 2.1.0+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
+| [we-vibe](drivers/we-vibe) | We-Vibe toys with one, two or three motors, such as Nova, Sync, Chorus, Wand and Melt ([all models](drivers/we-vibe#models)). Unofficial. *Experimental*: not yet tried on a real toy, read its README first | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [we-vibe-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/we-vibe-driver.json) |
 
 #### Other hardware
 

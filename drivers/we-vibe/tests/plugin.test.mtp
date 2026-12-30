@@ -1,0 +1,984 @@
+# Tests for the We-Vibe driver. The packets are those of the Buttplug project's own device tests
+# (test_wevibe_*.yaml in github.com/buttplugio/buttplug). They give each motor a speed of its own: here
+# that is the motor's maximum, at full speed. "emit :ble_mtu with n" gives byte n and the next
+# one of the last packet, as first * 256 + second (see the end of plugin.mtp).
+# Buttplug rounds a level up and the plugin rounds to the nearest: for level 12 of 15, its 75 %, 80 % is
+# set here.
+
+deftest for WeVibeDriver do
+  mock ble_peer_name = () -> "Nova 2"
+  mock ble_use_characteristic = (string uuid) -> 1
+  mock ble_tx_busy = () -> 0
+  mock ble_write = (int data) -> 0
+  mock log = (string msg) -> 0
+  mock millis = () -> 1000
+
+  describe "packets, the same as Buttplug's" do
+    test "old, two motors: 4plus" do
+      mock ble_peer_name = () -> "4plus"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+        int motor_2_max = 25
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 132
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 80
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 200
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 0
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 8
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      expect ble_write called == 5 times
+    end
+
+    test "old, one motor: Pivot" do
+      mock ble_peer_name = () -> "Pivot"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 136
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 80
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 204
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      expect ble_write called == 4 times
+    end
+
+    test "8-bit, two motors: Vector" do
+      mock ble_peer_name = () -> "Vector"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+        int motor_2_max = 25
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 6
+      emit :ble_mtu with 4
+      assert result == 9 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 75
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 9
+      emit :ble_mtu with 4
+      assert result == 12 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 0
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 9
+      emit :ble_mtu with 4
+      assert result == 3 * 256 + 2
+      emit :ble_mtu with 6
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      expect ble_write called == 5 times
+    end
+
+    test "8-bit, one motor: Moxie" do
+      mock ble_peer_name = () -> "Moxie"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 9
+      emit :ble_mtu with 4
+      assert result == 9 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 75
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 12
+      emit :ble_mtu with 4
+      assert result == 12 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      expect ble_write called == 4 times
+    end
+
+    test "Chorus" do
+      mock ble_peer_name = () -> "Chorus"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+        int motor_2_max = 25
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 15
+      emit :ble_mtu with 4
+      assert result == 8 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 75
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 23
+      emit :ble_mtu with 4
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        int motor_1_max = 0
+        int motor_2_max = 50
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 15 * 256 + 2
+      emit :ble_mtu with 6
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      expect ble_write called == 5 times
+    end
+
+    test "Chorus Pro" do
+      mock ble_peer_name = () -> "Chorus Pro"
+      emit :connect
+      emit :ble_mtu with 0
+      assert result == 224 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :ble_mtu with 8
+      assert result == 170
+      emit :ble_mtu with 10
+      assert result == 170 * 256 + 170
+      emit :ble_mtu with 12
+      assert result == 0
+      emit :ble_mtu with 14
+      assert result == 0
+
+      config do
+        int motor_1_max = 50
+        int motor_2_max = 25
+        int motor_3_max = 100
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 224 * 256 + 8
+      emit :ble_mtu with 2
+      assert result == 15 * 256 + 30
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :ble_mtu with 8
+      assert result == 3
+      emit :ble_mtu with 10
+      assert result == 3 * 256 + 3
+      emit :ble_mtu with 12
+      assert result == 0
+      emit :ble_mtu with 14
+      assert result == 0
+
+      config do
+        int motor_1_max = 0
+        int motor_2_max = 50
+        int motor_3_max = 0
+      end
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 224 * 256 + 15
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :ble_mtu with 8
+      assert result == 3
+      emit :ble_mtu with 10
+      assert result == 170 * 256 + 170
+      emit :ble_mtu with 12
+      assert result == 0
+      emit :ble_mtu with 14
+      assert result == 0
+
+      emit :speed_change with 0
+      emit :ble_mtu with 0
+      assert result == 224 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :ble_mtu with 8
+      assert result == 170
+      emit :ble_mtu with 10
+      assert result == 170 * 256 + 170
+      emit :ble_mtu with 12
+      assert result == 0
+      emit :ble_mtu with 14
+      assert result == 0
+      expect ble_write called == 4 times
+    end
+  end
+
+  describe "every name: packet, motors, top level, and one stop at connect" do
+    test "Bloom" do
+      mock ble_peer_name = () -> "Bloom"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Ditto" do
+      mock ble_peer_name = () -> "Ditto"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Jive" do
+      mock ble_peer_name = () -> "Jive"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Pivot" do
+      mock ble_peer_name = () -> "Pivot"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Rave" do
+      mock ble_peer_name = () -> "Rave"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Verge" do
+      mock ble_peer_name = () -> "Verge"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Wish" do
+      mock ble_peer_name = () -> "Wish"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 1
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Cougar" do
+      mock ble_peer_name = () -> "Cougar"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "4 Plus" do
+      mock ble_peer_name = () -> "4 Plus"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "4_Plus" do
+      mock ble_peer_name = () -> "4_Plus"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "4plus" do
+      mock ble_peer_name = () -> "4plus"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "classic" do
+      mock ble_peer_name = () -> "classic"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Classic" do
+      mock ble_peer_name = () -> "Classic"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Gala" do
+      mock ble_peer_name = () -> "Gala"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Nova" do
+      mock ble_peer_name = () -> "Nova"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Sync" do
+      mock ble_peer_name = () -> "Sync"
+      emit :connect
+      assert $kind == 1
+      assert $motors == 2
+      assert $top == 15
+      expect ble_write called == 1 times
+    end
+
+    test "Moxie" do
+      mock ble_peer_name = () -> "Moxie"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 12
+      expect ble_write called == 1 times
+    end
+
+    test "Jive 2" do
+      mock ble_peer_name = () -> "Jive 2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 12
+      expect ble_write called == 1 times
+    end
+
+    test "Jive Lite" do
+      mock ble_peer_name = () -> "Jive Lite"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 12
+      expect ble_write called == 1 times
+    end
+
+    test "Vector" do
+      mock ble_peer_name = () -> "Vector"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 2
+      assert $top == 12
+      expect ble_write called == 1 times
+    end
+
+    test "Melt" do
+      mock ble_peer_name = () -> "Melt"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 22
+      expect ble_write called == 1 times
+    end
+
+    test "Melt 2" do
+      mock ble_peer_name = () -> "Melt 2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 22
+      expect ble_write called == 1 times
+    end
+
+    test "Wand" do
+      mock ble_peer_name = () -> "Wand"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 22
+      expect ble_write called == 1 times
+    end
+
+    test "Wand 2" do
+      mock ble_peer_name = () -> "Wand 2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 22
+      expect ble_write called == 1 times
+    end
+
+    test "Bond" do
+      mock ble_peer_name = () -> "Bond"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 27
+      expect ble_write called == 1 times
+    end
+
+    test "Nelson" do
+      mock ble_peer_name = () -> "Nelson"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 1
+      assert $top == 27
+      expect ble_write called == 1 times
+    end
+
+    test "Nova2" do
+      mock ble_peer_name = () -> "Nova2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 2
+      assert $top == 27
+      expect ble_write called == 1 times
+    end
+
+    test "Nova_2" do
+      mock ble_peer_name = () -> "Nova_2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 2
+      assert $top == 27
+      expect ble_write called == 1 times
+    end
+
+    test "Nova 2" do
+      mock ble_peer_name = () -> "Nova 2"
+      emit :connect
+      assert $kind == 2
+      assert $motors == 2
+      assert $top == 27
+      expect ble_write called == 1 times
+    end
+
+    test "Sync O" do
+      mock ble_peer_name = () -> "Sync O"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 1
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "Sync Lite" do
+      mock ble_peer_name = () -> "Sync Lite"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 1
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "Chorus" do
+      mock ble_peer_name = () -> "Chorus"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 2
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "skeena" do
+      mock ble_peer_name = () -> "skeena"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 2
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "Sync 2" do
+      mock ble_peer_name = () -> "Sync 2"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 2
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "Sync Go" do
+      mock ble_peer_name = () -> "Sync Go"
+      emit :connect
+      assert $kind == 3
+      assert $motors == 2
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+
+    test "Chorus Pro" do
+      mock ble_peer_name = () -> "Chorus Pro"
+      emit :connect
+      assert $kind == 4
+      assert $motors == 3
+      assert $top == 30
+      expect ble_write called == 1 times
+    end
+  end
+
+  describe "a toy that is not one of these" do
+    test "unknown name: nothing is ever written" do
+      mock ble_peer_name = () -> "Nova 3"
+      emit :connect
+      expect ble_use_characteristic not called
+      emit :speed_change with 200
+      emit :tick with 5000
+      emit :speed_change with 0
+      emit :tick with 9000
+      expect ble_write not called
+    end
+
+    test "no name: nothing is ever written" do
+      mock ble_peer_name = () -> ""
+      emit :connect
+      emit :speed_change with 200
+      expect ble_write not called
+    end
+
+    test "a known name without the characteristic: nothing is ever written" do
+      mock ble_peer_name = () -> "Bond"
+      mock ble_use_characteristic = (string uuid) -> 0
+      emit :connect
+      expect ble_use_characteristic called with "f000c000-0451-4000-b000-000000000000"
+      emit :speed_change with 200
+      emit :tick with 5000
+      emit :speed_change with 0
+      emit :tick with 9000
+      expect ble_write not called
+    end
+  end
+
+  describe "low speeds and limits" do
+    test "a speed whose levels round to 0 is the stop packet" do
+      emit :connect
+      emit :speed_change with 4
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :speed_change with 5
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 4
+      emit :ble_mtu with 4
+      assert result == 4 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "only one of two motors on: the other is off, not on by mistake" do
+      config do
+        int motor_2_max = 40
+      end
+
+      emit :connect
+      emit :speed_change with 5
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 3
+      emit :ble_mtu with 4
+      assert result == 4 * 256 + 1
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "both maxima 0: only stops" do
+      config do
+        int motor_1_max = 0
+        int motor_2_max = 0
+      end
+
+      emit :connect
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "saved settings and speeds out of range are held" do
+      mock ble_peer_name = () -> "Nova"
+      config do
+        int motor_1_max = 5000
+        int motor_2_max = 0
+      end
+
+      emit :connect
+      emit :speed_change with 900
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 240
+      emit :ble_mtu with 4
+      assert result == 3
+      emit :ble_mtu with 6
+      assert result == 0
+      call level(-20)
+      assert result == 0
+      emit :speed_change with -5
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+  end
+
+  describe "stops" do
+    setup do
+      emit :connect
+      emit :speed_change with 200
+    end
+
+    test "a repeated 0 is written again" do
+      emit :speed_change with 0
+      expect ble_write called == 3 times
+      emit :speed_change with 0
+      expect ble_write called == 4 times
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "a stop is sent once more half a second later, then nothing" do
+      emit :speed_change with 0
+      emit :tick with 1499
+      expect ble_write called == 3 times
+      emit :tick with 1500
+      expect ble_write called == 4 times
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :tick with 2000
+      emit :tick with 9000
+      expect ble_write called == 4 times
+    end
+
+    test "the second stop waits until the first is out" do
+      mock ble_tx_busy = () -> 1
+      emit :speed_change with 0
+      emit :tick with 1500
+      expect ble_write called == 3 times
+      mock ble_tx_busy = () -> 0
+      emit :tick with 2000
+      expect ble_write called == 4 times
+    end
+
+    test "while it runs with the same settings, a tick writes nothing" do
+      emit :tick with 1500
+      emit :tick with 2000
+      expect ble_write called == 2 times
+    end
+
+    test "a lower maximum is used within half a second, without a new speed" do
+      config do
+        int motor_1_max = 50
+      end
+
+      emit :tick with 1500
+      expect ble_write called == 3 times
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 24
+      emit :ble_mtu with 4
+      assert result == 14 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "Enabled off stops the toy, and it stays off; on again, it follows the motor" do
+      config do
+        bool enabled = false
+      end
+
+      emit :tick with 1500
+      expect ble_write called == 3 times
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+      emit :tick with 2000
+      expect ble_write called == 4 times
+      emit :tick with 2500
+      expect ble_write called == 4 times
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+
+      config do
+        bool enabled = true
+      end
+
+      emit :speed_change with 255
+      emit :ble_mtu with 0
+      assert result == 15 * 256 + 3
+      emit :ble_mtu with 2
+      assert result == 30
+      emit :ble_mtu with 4
+      assert result == 30 * 256 + 3
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+
+    test "nothing is written after a disconnect; a new connection begins with a stop" do
+      emit :disconnect
+      emit :speed_change with 100
+      emit :tick with 5000
+      expect ble_write called == 2 times
+      $speed = 0
+      emit :connect
+      expect ble_write called == 3 times
+      emit :ble_mtu with 0
+      assert result == 15 * 256
+      emit :ble_mtu with 2
+      assert result == 0
+      emit :ble_mtu with 4
+      assert result == 0
+      emit :ble_mtu with 6
+      assert result == 0
+    end
+  end
+end
