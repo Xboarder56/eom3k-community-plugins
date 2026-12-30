@@ -1,6 +1,10 @@
 # Edge Goal
 
-Feature plugin for the Edge-o-Matic 3000. **Requires the community firmware 2.1.3 or later.**
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
+Feature plugin for the Edge-o-Matic 3000.
 You set a goal, a number of edges or minutes, and start automatic mode. When the goal is reached, the
 session ends in one of four ways, drawn by chance. You set how likely each one is, and long rounds make
 the good endings more likely.
@@ -118,7 +122,7 @@ An orgasm before the goal changes nothing: the device goes on as it does without
 
 ## Firmware
 
-Requires the community firmware **2.1.3 or later**. It relies on what that version does when a plugin has
+Requires the [community firmware](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) **2.1.3 or newer**. It relies on what that version does when a plugin has
 the motor and is turned off or fails, on its exact clock differences, and for luck on `round_start` (from
 2.1.3-rc.4 on; before, luck stays 0).
 

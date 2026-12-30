@@ -1,9 +1,13 @@
 # DG-Lab Coyote 3.0 Driver
 
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
 **Experimental: version 0.2.0 has not been tried on a real unit yet, only with a pretended one.**
 
-Bluetooth driver for the **DG-Lab Coyote 3.0** two-channel e-stim unit. For community firmware 2.1.3-rc.4 or
-newer. Unofficial, not connected with DG-Lab.
+Bluetooth driver for the **DG-Lab Coyote 3.0** two-channel e-stim unit. Unofficial, not
+connected with DG-Lab.
 
 Each channel has a job: follow the motor with a pattern, give shocks when an orgasm is denied, or both.
 **Shocks are off until you give a channel that job.**

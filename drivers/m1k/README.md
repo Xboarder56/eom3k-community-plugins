@@ -1,7 +1,11 @@
 # Mercury 1000 (M1K) Bluetooth Driver
 
-Experimental Bluetooth LE driver for the **Maus-Tec Mercury 1000 (M1K)** on Edge-o-Matic 3000
-firmware `2.1.0-rc.4+`. It drives the M1K over Bluetooth the way the EOM drives it over the
+> **Needs the EOM3000 community firmware 2.1.0 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
+Experimental Bluetooth LE driver for the **Maus-Tec Mercury 1000 (M1K)** on the
+Edge-o-Matic 3000. It drives the M1K over Bluetooth the way the EOM drives it over the
 Maus-Link cable: the M1K follows the EOM's motor speed and stops whenever the EOM stops.
 
 ## Safety

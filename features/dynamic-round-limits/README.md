@@ -1,6 +1,10 @@
 # Dynamic Round Limits
 
-Feature plugin for the Edge-o-Matic 3000. **Requires the community firmware 2.1.3 or later.**
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
+Feature plugin for the Edge-o-Matic 3000.
 When the rounds of an automatic edging session get short, it takes a long rest after the denial
 and lowers the top motor speed for the rounds that follow.
 
@@ -118,7 +122,7 @@ a session, it starts with the next automatic session.
 The firmware says when each round starts (`round_start`, from 2.1.3-rc.4 on). On earlier release
 candidates of 2.1.3 a round counts the cooldown before it too, so a few short rounds pass as long ones.
 
-Requires the community firmware **2.1.3 or later**, which adds the speed scale
+Requires the [community firmware](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) **2.1.3 or newer**, which adds the speed scale
 (`set_motor_scale`). It does not run on Maus-Tec's firmware. A plugin cannot check which functions
 the firmware has, so on older firmware Lower Speed would stop with an "unresolved function" error.
 Install a newer firmware first.

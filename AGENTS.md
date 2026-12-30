@@ -61,6 +61,9 @@ it only when the owner asks.
 - **Every plugin with a `plugin.mtp` has a `listing.json`,** with exactly `list` and `warning`. The
   warning is what a user must know before installing. "Untested on real hardware" stays until
   someone has tried the plugin with that hardware and the owner says so.
+- **A plugin that needs the community firmware says so first:** its README starts with the note that
+  `features/dynamic-round-limits/README.md` has (version, link to the firmware's latest release), and its
+  row in the main README links it too. When `@platforms` changes, change both.
 - **A plugin that acts by itself ships turned off** (`bool enabled = false`). A Bluetooth toy's
   driver may be on: it does nothing until the user connects the toy. Every plugin stops what it
   started when it is turned off, unloaded or its toy disconnects. A handler ends at its first

@@ -5,12 +5,20 @@ Plugins for the Maus-Tec Edge-o-Matic 3000, maintained alongside the
 
 This is a community fork of [MausTec/eom-plugins](https://github.com/MausTec/eom-plugins). It is
 not affiliated with or endorsed by Maus-Tec. Maus-Tec's own plugins are kept here unchanged apart
-from fixes, and the community plugins are added next to them. Most plugins also run on Maus-Tec's
-firmware 2.1. The "Firmware" column says what each one needs.
+from fixes, and the community plugins are added next to them.
 
 > **Safety.** A plugin can start and stop motors and other outputs. Try a new plugin, or a new
 > version of one, with nothing attached first, and keep the device's STOP within reach. Plugins
 > marked *experimental* have not been tried with the real hardware yet.
+
+## Which firmware do I need?
+
+The "Firmware" column in the lists below says it for each plugin:
+
+- **Community** and a version: the plugin needs the EOM3000 community firmware, that version or newer.
+  **[Download the community firmware and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest)**. Update the
+  device first, then install the plugin.
+- **Only a version:** it runs on Maus-Tec's own firmware from that version on, and on the community firmware.
 
 ## Plugins
 
@@ -31,8 +39,8 @@ speed.
 | [lovense-max](drivers/lovense-max) | Lovense Max and Max 2 (vibration and air). **Firmware older than 2.1.3: it may keep running after STOP. Switch the toy off to stop it** | 2.0.2+ | Maus-Tec | [lovense-max-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-max-driver.json) |
 | [lovense-nora](drivers/lovense-nora) | Lovense Nora (vibration and rotation). **Firmware older than 2.1.3: it may keep running after STOP. Switch the toy off to stop it** | 2.0.2+ | Maus-Tec | [lovense-nora-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/lovense-nora-driver.json) |
 | [nobra](drivers/nobra) | Nobra vibrators | 2.0.2+ | Maus-Tec | [nobra-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/nobra-driver.json) |
-| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim: patterns that follow the motor, shocks on denial that can grow with every edge, each channel by itself. Unofficial. *Experimental*: not yet tried on a real unit, read its README first | 2.1.3+ | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
-| [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | 2.1.0-rc.4+ | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
+| [coyote](drivers/coyote) | DG-Lab Coyote 3.0 e-stim: patterns that follow the motor, shocks on denial that can grow with every edge, each channel by itself. Unofficial. *Experimental*: not yet tried on a real unit, read its README first | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [coyote-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/coyote-driver.json) |
+| [m1k](drivers/m1k) | Maus-Tec Mercury 1000 (M1K), the same commands as the Maus-Link cable. *Experimental*: read its safety notes first | [Community 2.1.0+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [m1k-driver.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/m1k-driver.json) |
 
 #### Other hardware
 
@@ -40,18 +48,18 @@ These do not use Bluetooth.
 
 | Plugin | What it controls | Firmware | From | Download |
 |---|---|---|---|---|
-| [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | 2.1.3+ | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
-| [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | 2.1.3+ | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
-| [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 1000 BPM; many valves will not follow the fast ones) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve; in manual mode the speed sets the rhythm. Unofficial, not connected with SeriousKit. **Little tested**: automatic mode on one machine, manual mode not yet. Read its README first | 2.1.3+ | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
+| [magbound-lock](drivers/magbound-lock) | Edging game and penalties with a MagBound lock timer on its stock firmware, over Wi-Fi | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [magbound-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/magbound-lock.json) |
+| [opensmarttimer-lock](drivers/opensmarttimer-lock) | Edging game and penalties with a MagBound lock timer running OpenSmartTimer, over Wi-Fi | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [opensmarttimer-lock.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/opensmarttimer-lock.json) |
+| [seriouskit-pulse](drivers/seriouskit-pulse) | On/off pulses at a set rhythm (20 to 1000 BPM; many valves will not follow the fast ones) for a 12 V solenoid valve on the motor output, for a SeriousKit or any milking machine with such a valve; in manual mode the speed sets the rhythm. Unofficial, not connected with SeriousKit. **Little tested**: automatic mode on one machine, manual mode not yet. Read its README first | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [seriouskit-pulse.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/seriouskit-pulse.json) |
 
 ### Features (`features/`)
 
 | Plugin | What it does | Firmware | From | Download |
 |---|---|---|---|---|
-| [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | 2.1.0-rc.7+ | Community | [sensitivity-per-denial.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/sensitivity-per-denial.json) |
-| [dynamic-round-limits](features/dynamic-round-limits) | After a short round, a long rest with the motor off and a lower top speed for the next rounds. *Experimental*: checked on a computer only | 2.1.3+ | Community | [dynamic-round-limits.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/dynamic-round-limits.json) |
-| [edge-goal](features/edge-goal) | A session with a goal: after a number of edges or minutes (with a hidden extra) it ends in a way drawn by chance and partly earned with long rounds: stop, release, ruin, or a release that keeps going. The last three run the motor past the limit: read its README first. *Experimental*: checked on a computer only | 2.1.3+ | Community | [edge-goal.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/edge-goal.json) |
-| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session, with a hidden extra time if you like, that permits orgasm, then keeps going for a set time, steadily or in waves. Runs the motor at Motor Max Speed with no stop at the limit: read its README first | 2.1.3+ | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
+| [sensitivity-per-denial](features/sensitivity-per-denial) | Each denial lowers the arousal limit a little for the rest of the session, so later edges stop sooner | [Community 2.1.0+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [sensitivity-per-denial.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/sensitivity-per-denial.json) |
+| [dynamic-round-limits](features/dynamic-round-limits) | After a short round, a long rest with the motor off and a lower top speed for the next rounds. *Experimental*: checked on a computer only | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [dynamic-round-limits.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/dynamic-round-limits.json) |
+| [edge-goal](features/edge-goal) | A session with a goal: after a number of edges or minutes (with a hidden extra) it ends in a way drawn by chance and partly earned with long rounds: stop, release, ruin, or a release that keeps going. The last three run the motor past the limit: read its README first. *Experimental*: checked on a computer only | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Community | [edge-goal.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/edge-goal.json) |
+| [post-orgasm-torture](features/post-orgasm-torture) | Timed edging session, with a hidden extra time if you like, that permits orgasm, then keeps going for a set time, steadily or in waves. Runs the motor at Motor Max Speed with no stop at the limit: read its README first | [Community 2.1.3+](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) | Maus-Tec | [post-orgasm-torture.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/post-orgasm-torture.json) |
 | [woah-there-buddy](features/woah-there-buddy) | Speed-based alert (example plugin) | 2.1 | Maus-Tec | [woah-there-buddy.json](https://github.com/Xboarder56/eom3k-community-plugins/releases/download/plugins-latest/woah-there-buddy.json) |
 
 Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runtime stress test) and
@@ -59,7 +67,7 @@ Test and example plugins (not for normal use): `hello-world`, `brainfuck` (runti
 
 ## Installing a plugin
 
-**Community firmware 2.1.3 or newer: from the device's web page.** Open **Plugins** and tap **Show** at
+**[Community firmware](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) 2.1.3 or newer: from the device's web page.** Open **Plugins** and tap **Show** at
 **Browse plugins**. Your browser gets the list from this repository's site on GitHub (the device itself does
 not go online), shows for each plugin what it needs and what to know before installing it, and puts
 the one you pick on the device. A plugin that needs newer firmware than yours is not offered.
@@ -131,6 +139,9 @@ Before you change a plugin, read [AGENTS.md](AGENTS.md): the rules that are easy
 - [`tools/ble_emulator`](tools/ble_emulator) emulates Bluetooth toys on a Mac, so a device can
   connect to it while you watch the traffic.
 
+- If the plugin needs the community firmware, start its README with the same note as
+  [dynamic-round-limits](features/dynamic-round-limits), with the link to the firmware, and link it in the
+  Firmware column above.
 - Add a `listing.json` next to `plugin.mtp` (see below): without one CI fails.
 
 ### Getting it into the list

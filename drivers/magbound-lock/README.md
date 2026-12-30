@@ -1,6 +1,10 @@
 # MagBound Lock
 
-Wi-Fi HTTP feature plugin connecting an Edge-o-Matic 3000 (community firmware `2.1.3+`) to a MagBound smart
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
+Wi-Fi HTTP feature plugin connecting an Edge-o-Matic 3000 to a MagBound smart
 lock timer on its **stock firmware**, through the plain-text routes the vendor documents
 (`/getTimer`, `/setMagnetLock`, `/getLockMode`).
 

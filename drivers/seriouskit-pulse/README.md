@@ -1,6 +1,10 @@
 # SeriousKit Pulse
 
-Feature plugin for the Edge-o-Matic 3000. **Requires the community firmware 2.1.3 or later.**
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
+Feature plugin for the Edge-o-Matic 3000.
 It switches the motor output on and off at a set rhythm, for a 12 V solenoid valve connected there
 instead of a vibration motor. The firmware makes the pulses, up to 1000 beats a minute. On older
 firmware the plugin does not pulse: it says so and holds the motor off.
@@ -65,7 +69,7 @@ full voltage. Up to 0.2.0 the plugin did nothing in manual mode, so the valve go
 
 ## What you need
 
-- Firmware 2.1.3 or later.
+- The [community firmware](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest), 2.1.3 or newer.
 - The valve's 12 V coil in place of the motor, on the motor output. A coil needs a diode across it
   (the band towards plus), unless the valve has one built in. Compare the coil's current with what the
   motor output and the power supply can give; if you are not sure, let the output switch a relay or

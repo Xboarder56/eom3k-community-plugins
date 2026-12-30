@@ -23,8 +23,8 @@ every event and says who gets it. The details, and the functions a plugin can ca
 [this project's](https://github.com/Xboarder56/eom3k-community-firmware). **Feature** is a plugin of the type
 `feature`, **Toy** a `ble_driver`.
 
-- **yes** means every version, **no** means never, and a number is the first version that has it. 2.1.3 is in
-  preparation: its release candidates (rc.4 and newer have all of this) are on the test channel.
+- **yes** means every version, **no** means never, and a number is the first version that has it. The
+  newest community firmware is on its [release page](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
 - A plugin with a handler for an event that its firmware does not know loads all the same: the event just never comes.
 
 ### The session and the motor

@@ -1,5 +1,9 @@
 # Post-Orgasm Torture
 
+> **Needs the EOM3000 community firmware 2.1.3 or newer.**
+> [Download it and see how to install it](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest).
+> Update the device first, then install the plugin. It is not made for Maus-Tec's own firmware.
+
 A timed edging session in three phases. The device edges you automatically, then the plugin lets
 you finish, and then it keeps going for a set time.
 
@@ -91,7 +95,7 @@ With Random Extra Time 0, Ramp-Up 0 and Wave Low 100 the motor runs as with vers
 
 ## Firmware
 
-It needs firmware 2.1.3 (0.3.0 needed 2.1). A ramp or a wave sets a new speed many times a second, and
+It needs the [community firmware](https://github.com/Xboarder56/eom3k-community-firmware/releases/latest) 2.1.3 or newer (0.3.0 needed 2.1). A ramp or a wave sets a new speed many times a second, and
 before 2.1.3 one that came at the very moment of a STOP could have started the motor again.
 
 To read Motor Max Speed it asks for the permission `syscfg:read`. That covers all the device's
