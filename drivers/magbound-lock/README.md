@@ -125,6 +125,11 @@ total, and sets it. So:
 - After a request is refused for lack of memory on the device, the plugin waits 1 s before the
   next one.
 
+## Changes in 0.3.3
+
+- With Unlock After Orgasm on, the first message of a game says so if **Detection Armed** is off on the device. The
+  lock then opens only after Max Finish s. Turn it on in Main Menu > Orgasm Detection.
+
 ## Changes in 0.3.2
 
 - **Needs firmware 2.1.3 (from 2.1.3-rc.4 on).** On older firmware the game does not start and the lock is not

@@ -1035,4 +1035,66 @@ deftest for OpensmarttimerLock do
       expect http_request called == 2 times
     end
   end
+
+  describe "Detection Armed" do
+    test "off, with Unlock After Orgasm: the game's first message says it, and the game runs all the same" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        bool orgasm_unlock = true
+      end
+      mock get_system_config = (string key) -> "false"
+
+      emit :mode_set with 1
+      emit :session_start with 0
+      expect get_system_config called with "od_detection_armed"
+      expect notify called with "Edge game: 0/5. Detection Armed is off: lock opens after Max Finish s"
+      expect notify called == 1 times
+      assert $game == 1
+      assert $pending_start == 1
+    end
+
+    test "on: the message is as always" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        bool orgasm_unlock = true
+      end
+      mock get_system_config = (string key) -> "true"
+
+      emit :mode_set with 1
+      emit :session_start with 0
+      expect notify called with "Edge game: 0/5"
+      expect notify called == 1 times
+      assert $game == 1
+    end
+
+    test "off, without Unlock After Orgasm: nothing to say, and not asked" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+      end
+      mock get_system_config = (string key) -> "false"
+
+      emit :mode_set with 1
+      emit :session_start with 0
+      expect notify called with "Edge game: 0/5"
+      expect get_system_config not called
+    end
+
+    test "off, with Show Messages off: no message" do
+      config do
+        bool enabled = true
+        int game_goal = 5
+        bool orgasm_unlock = true
+        bool show_toasts = false
+      end
+      mock get_system_config = (string key) -> "false"
+
+      emit :mode_set with 1
+      emit :session_start with 0
+      expect notify not called
+      assert $game == 1
+    end
+  end
 end

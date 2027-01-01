@@ -40,7 +40,7 @@
 #
 defplugin MagboundLock do
   @display_name "MagBound Lock"
-  @version      "0.3.2"
+  @version      "0.3.3"
   @sdk_version  "~> 1.1.0"
   @type         "feature"
   @description  "Edging game and edge penalties for a MagBound lock timer on its stock firmware, over Wi-Fi"
@@ -522,6 +522,8 @@ defplugin MagboundLock do
   # A person starts automatic mode: the game begins. Not with mode_set 1, which also comes when another
   # plugin starts automatic mode again after a rest: the lock would close anew each time.
   on :session_start do
+    string text
+
     return 0 unless config.enabled and config.game_goal > 0
     # AUTO that ended the finish phase (mode_set, just before) is a stop, not a new game.
     if $over == 1 do
@@ -545,7 +547,14 @@ defplugin MagboundLock do
       $pending_status = 1
     end
     log("mb-lock: game started")
-    config.game_goal |> to_string() |> concat("Edge game: 0/", $_) |> toast()
+    text = concat("Edge game: 0/", to_string(config.game_goal))
+    # Without orgasm detection the finish phase runs to its end. Last: the game is on, whatever this read does.
+    if config.orgasm_unlock do
+      if strcmp(get_system_config("od_detection_armed"), "false") == 0 do
+        text = concat(text, ". Detection Armed is off: lock opens after Max Finish s")
+      end
+    end
+    toast(text)
   end
 
   on :mode_set with mode do
